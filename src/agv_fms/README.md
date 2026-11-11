@@ -30,7 +30,7 @@ written for this application and kept minimal.
 | `core/fms_utils`, `core/fms_traffic`, `core/fms_battery`, `core/fms_task` | C++ | planning core, derived from Open-RMF (navigation graph + route planner, battery models, task planner). See `core/NOTICE.md` |
 | `fms_msgs` | msg | `Task`, `BidNotice`, `BidProposal`, `TaskAssignment`, `TaskState`, `RobotState`, `SubmitTask.srv` |
 | `fms_common` | C++ lib | tag map (agv_tag_nav YAML) -> **bidirectional** graph (every lane both ways, dock tags = chargers); robot model (speed limits, footprint, battery, power) from parameters |
-| `fms_fleet_adapter` | C++ node | per AGV: bids, keeps and executes its task queue (GOTO / WAIT / CHARGE steps), reports state and prediction accuracy |
+| `fms_fleet_adapter` | C++ node | per AGV: bids, keeps and executes its task queue (GOTO / WAIT / CHARGE / LIFT / LOWER steps), reports state and prediction accuracy |
 | `fms_dispatcher` | C++ node | task intake, auction, evaluator (`quickest_finish`, `least_added_cost`, `least_cost`) |
 | `fms_battery_sim` | C++ node | per AGV: simulated battery (drains from odometry with the same power model, charges on the dock tag) |
 | `fms_bringup` | launch, config, CLI | `fms.launch.py`, `config/fms.yaml`, `fms_task`, `fms_status` |
@@ -38,13 +38,21 @@ written for this application and kept minimal.
 ## Tasks
 | Type | Command | Meaning |
 |---|---|---|
-| delivery | `fms_task delivery 128 57 --wait 3` | go to tag 128, wait (load), go to tag 57, wait (unload) |
+| delivery | `fms_task delivery 128 57 --wait 3` | go to tag 128, jack up, wait, go to tag 57, jack down, wait |
 | patrol | `fms_task patrol 99 137 --loops 2` | 99 -> 137 -> 99 -> 137 |
 | goto | `fms_task goto 57` | drive to tag 57 |
 | charge | `fms_task charge --robot agv2` | drive to its charger, charge to `recharge_soc` |
 Options: `--robot agvN` (only that robot bids), `--high` (high priority), `--id name`.
 Automatic: the planner inserts a **charging stop** whenever a plan would go below `threshold_soc`, and after the last
 task the robot **returns to its charger** (interrupted as soon as new work is assigned).
+
+**Jack.** If the fleet has jacks (`jack: true` in `agv_fleet/config/fleet.yaml`, read by the launch file), a delivery
+is GOTO pickup, **LIFT**, WAIT, GOTO dropoff, **LOWER**, WAIT. A jack step publishes the height on `/<robot>/jack/cmd`
+(`jack_height` 0.06 m, or 0) and is done when `lift_joint` in `/<robot>/joint_states` is within 2 mm of it; if that takes
+longer than `jack_timeout` (15 s) the task is `FAILED` and the jack is sent down. `RobotState.mode` shows `LIFTING` /
+`LOWERING`. Prediction: `jack_time` (3 s) is added to the wait at each end, so the time and the idle power of the two
+jack moves are planned. The jack motor's own energy is not modelled (neither in the prediction nor in
+`fms_battery_sim`); `tool_power` is a constant load and stays 0. Nothing is carried yet: there is no rack or tote model.
 
 ## How a bid is computed (fleet adapter)
 1. Start state = the robot now (nearest tag, heading, battery), or - if it is busy - the predicted end of its current task.
@@ -85,4 +93,4 @@ Settings: `fms_bringup/config/fms.yaml` (robot model, battery, thresholds, evalu
 2. ~~Task allocation and dispatch, CLI~~ - done
 3. Calibrate the time model to the real AGV motion (stop-and-centre at turns)
 4. **Traffic deconfliction** on the bidirectional graph (two robots must never use one lane in opposite directions)
-5. Lift/jack device (tool power, pick and place)
+5. ~~Jack: lift at pickup, lower at dropoff~~ - done; next: a load to carry (rack / tote), jack energy

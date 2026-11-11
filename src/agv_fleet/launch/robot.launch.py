@@ -2,6 +2,7 @@
 
 ros2 launch agv_fleet robot.launch.py robot:=agv3   sim:=true nav:=true
 sim : robot_state_publisher (frame prefix <robot>/), spawn in the running Gazebo world ON its start tag, ROS<->Gazebo bridge
+      (a robot with a jack also gets /<robot>/jack/cmd: std_msgs/Float64, lift height in m)
 nav : its navigation stack in namespace /<robot>: tag_detector, tag_localizer, tag_navigator, safety_stop (robots/<robot>/nav_params.yaml)
 """
 import os
@@ -23,6 +24,7 @@ def launch_setup(context, *args, **kwargs):
     if L('sim').lower() == 'true':
         desc = xacro.process_file(os.path.join(rdir, f'{name}.urdf.xacro')).toxml()
         s, t = robot['start'], f'/{name}'
+        jack = [f'{t}/jack/cmd@std_msgs/msg/Float64]ignition.msgs.Double'] if robot.get('jack') else []
         acts += [
             Node(package='robot_state_publisher', executable='robot_state_publisher', namespace=name, output='log',
                  parameters=[{'robot_description': desc, 'use_sim_time': True, 'frame_prefix': name + '/'}]),
@@ -33,7 +35,7 @@ def launch_setup(context, *args, **kwargs):
                             f'{t}/tf@tf2_msgs/msg/TFMessage[ignition.msgs.Pose_V', f'{t}/joint_states@sensor_msgs/msg/JointState[ignition.msgs.Model',
                             f'{t}/scan@sensor_msgs/msg/LaserScan[ignition.msgs.LaserScan',
                             f'{t}/camera/image_raw@sensor_msgs/msg/Image[ignition.msgs.Image', f'{t}/camera/camera_info@sensor_msgs/msg/CameraInfo[ignition.msgs.CameraInfo',
-                            f'{t}/camera_down/image_raw@sensor_msgs/msg/Image[ignition.msgs.Image', f'{t}/camera_down/camera_info@sensor_msgs/msg/CameraInfo[ignition.msgs.CameraInfo'],
+                            f'{t}/camera_down/image_raw@sensor_msgs/msg/Image[ignition.msgs.Image', f'{t}/camera_down/camera_info@sensor_msgs/msg/CameraInfo[ignition.msgs.CameraInfo', *jack],
                  remappings=[(f'{t}/tf', '/tf')])]
     if L('nav').lower() == 'true':
         params = os.path.join(rdir, 'nav_params.yaml')

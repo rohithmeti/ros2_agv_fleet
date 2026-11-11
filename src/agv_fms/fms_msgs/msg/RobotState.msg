@@ -1,7 +1,7 @@
 # Fleet adapter -> everyone, 1 Hz.
 builtin_interfaces/Time stamp
 string name
-string mode            # IDLE, MOVING, WAITING, CHARGING, BLOCKED, LOST
+string mode            # IDLE, MOVING, WAITING, CHARGING, BLOCKED, LOST, LIFTING, LOWERING (jack)
 float64 x
 float64 y
 float64 yaw

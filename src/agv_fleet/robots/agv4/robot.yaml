@@ -3,6 +3,7 @@ name: agv4
 number: 4
 colour: green
 rgba: 0.10 0.58 0.22 1
+jack: true
 charging_station: charging_station_4
 dock_tag: 304
 start:
@@ -14,6 +15,7 @@ topics:
   goal: /agv4/agv/goal_node
   status: /agv4/agv/status
   cmd_vel: /agv4/cmd_vel
+  jack: /agv4/jack/cmd
 frames:
   base: agv4/base_footprint
   odom: agv4/odom

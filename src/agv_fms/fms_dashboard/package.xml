@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>fms_dashboard</name>
+  <version>0.1.0</version>
+  <description>agv_fms web dashboard: live map, robots, camera feeds, task generation, auctions (bids and winners).</description>
+  <maintainer email="rohithmeti03@gmail.com">rohith</maintainer>
+  <license>Apache-2.0</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>fms_msgs</exec_depend>
+  <exec_depend>agv_fleet</exec_depend>
+  <exec_depend>agv_tag_nav</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

@@ -10,11 +10,15 @@ robot:                         # every AGV (same model): used by its fleet adapt
   alpha_max: 2.0               # [rad/s^2]
   footprint_radius: 0.40       # [m] circle around the 0.60 x 0.515 m body
   vicinity_radius: 0.55        # [m]
-  mass: 25.0                   # [kg]
+  mass: 29.7                   # [kg] (the agv_01 model with the jack)
   inertia: 1.0                 # [kg m^2]
   friction: 0.02               # rolling friction coefficient
   ambient_power: 40.0          # [W] computer, sensors, motor drivers idle
-  tool_power: 0.0              # [W] lift / jack (none yet)
+  tool_power: 0.0              # [W] a tool that draws power all the time. The jack only draws while it moves
+                               #     (2 x 3 s per delivery): not modelled, see README
+  jack_height: 0.06            # [m] lift height at the pickup tag of a delivery (robots with a jack: agv_fleet fleet.yaml)
+  jack_time: 3.0               # [s] one lift or lower (60 mm at 20 mm/s): added to the predicted task time
+  jack_timeout: 15.0           # [s] jack not at its height by then: the task FAILS
   battery.voltage: 24.0        # [V]
   battery.capacity_ah: 0.5     # [Ah] deliberately small (~18 min of driving) so charging decisions show up in experiments;
                                #      a real 24 V AGV battery is 20-40 Ah
@@ -23,6 +27,9 @@ robot:                         # every AGV (same model): used by its fleet adapt
   recharge_soc: 1.0            # charge to 100 %
   return_to_charger_when_idle: true
   arrive_tolerance: 0.10       # [m] the robot is "at" a tag within this distance
+  use_traffic: true            # drive by reservations of the traffic scheduler (when it runs)
+  traffic_radius: 0.45         # [m] footprint circle used to find conflicts between two robots' paths
+  reroute_after: 12.0          # [s] waiting this long for the same tag -> re-route around robots standing in the way
 
 initial_soc:                   # battery at start (battery simulator)
   agv1: 1.0

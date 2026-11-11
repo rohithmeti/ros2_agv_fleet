@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>fms_traffic_manager</name>
+  <version>0.1.0</version>
+  <description>agv_fms traffic manager: path reservations of all AGVs, granted by the core's blockade moderator so that no two AGVs use the same lane or tag at once.</description>
+  <maintainer email="rohithmeti03@gmail.com">rohith</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>fms_msgs</depend>
+  <depend>fms_common</depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

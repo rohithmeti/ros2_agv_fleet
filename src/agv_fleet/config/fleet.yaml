@@ -10,4 +10,8 @@ front_px: 480                              # front camera image size [px] (singl
 down_px: 320                               # down camera image size [px]  (single robot: 640; a tag fills it at 6 cm)
 lidar_samples: 360                         # lidar points per turn (1 deg; single robot: 720)
 lidar_range: 5.0                           # lidar range [m] (single robot: 12; the safety stop looks 3 m ahead)
+# Jack: a lift plate on every robot (stroke 60 mm, 3 s), commanded on /<robot>/jack/cmd; the fleet manager lifts at the
+# pickup tag of a delivery and lowers at the dropoff tag. With a jack the lidar sits in the nose and looks forward only
+# (183 deg) - see README. false = the robot without jack, lidar on top (360 deg).
+jack: true
 robots: [agv1, agv2, agv3, agv4, agv5]

@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGV Fleet Manager</title>
+<style>
+:root {
+  --bg: #0f1419; --panel: #171e26; --panel2: #1d2630; --line: #2a3542; --text: #e3e9ef; --muted: #8b98a5;
+  --accent: #4aa3ff; --ok: #3ccf8e; --warn: #f5b942; --bad: #ff5d5d; --violet: #a98bff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 "Inter", "Segoe UI", system-ui, sans-serif; }
+header { display: flex; align-items: center; gap: 18px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: #121920; }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+header h1 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.kpis { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; min-width: 86px; }
+.kpi b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+.kpi span { color: var(--muted); font-size: 11px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+main { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(380px, 1fr); gap: 10px; padding: 10px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0; padding: 9px 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+.card h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#mapwrap { position: relative; height: 372px; }
+#map { width: 100%; height: 100%; display: block; cursor: crosshair; }
+.legend { position: absolute; right: 10px; top: 8px; color: var(--muted); font-size: 11px; background: #0f1419cc; padding: 4px 8px; border-radius: 6px; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; color: var(--muted); font-weight: 500; font-size: 11px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 6px 8px; border-bottom: 1px solid #222c37; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; background: #2a3542; color: var(--text); }
+.b-IDLE { background: #27313c; color: #b9c4cf; } .b-MOVING { background: #163a5c; color: #8cc8ff; }
+.b-WAITING { background: #3d3216; color: var(--warn); } .b-CHARGING { background: #173d2c; color: var(--ok); }
+.b-BLOCKED, .b-LOST, .b-FAILED { background: #4a1d1d; color: var(--bad); } .b-WAIT_TRAFFIC { background: #3a2a52; color: #c9a8ff; } .b-LIFTING, .b-LOWERING { background: #12403f; color: #5fe0d4; } .b-CANCELLED { background: #2a2f36; color: #8b98a5; } .b-OFFLINE { background: #222; color: #666; }
+.b-QUEUED, .b-BIDDING { background: #33285a; color: var(--violet); } .b-ASSIGNED { background: #163a5c; color: #8cc8ff; }
+.b-ACTIVE { background: #3d3216; color: var(--warn); } .b-COMPLETED { background: #173d2c; color: var(--ok); }
+.batt { width: 70px; height: 8px; background: #26303a; border-radius: 4px; display: inline-block; vertical-align: middle; overflow: hidden; margin-right: 6px; }
+.batt i { display: block; height: 100%; }
+.muted { color: var(--muted); }
+form, .formrow { padding: 10px 12px; }
+.tabs { display: flex; gap: 4px; padding: 8px 12px 0; }
+.tab, .seg button { background: var(--panel2); border: 1px solid var(--line); color: var(--muted); padding: 5px 11px; border-radius: 7px; cursor: pointer; font: inherit; }
+.tab.on, .seg button.on { color: var(--text); border-color: var(--accent); background: #183049; }
+.seg { display: flex; gap: 4px; flex-wrap: wrap; }
+.grid2 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; align-items: end; }
+label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 11px; }
+input, select { background: #0f1419; border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 6px 8px; font: inherit; width: 100%; }
+input[type=checkbox] { width: auto; }
+.btn { background: var(--accent); color: #06121f; border: 0; border-radius: 7px; padding: 7px 14px; font-weight: 650; cursor: pointer; font: inherit; font-weight: 650; }
+.btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+.hint { color: var(--muted); font-size: 11px; margin-top: 8px; min-height: 16px; }
+.bottom { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; }
+#auctions { overflow: auto; height: 268px; }
+.auction { border-bottom: 1px solid var(--line); padding: 8px 12px; }
+.auction .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.auction .head b { font-size: 13px; }
+.auction table { margin-top: 6px; background: #131a21; border-radius: 6px; }
+.auction td, .auction th { padding: 3px 8px; font-size: 12px; }
+tr.win td { background: #173d2c55; } tr.win td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
+tr.nobid td { color: #6d7884; }
+.won { color: var(--ok); font-weight: 700; }
+.detail { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+#cams { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 8px 10px 10px; }
+.camrow { grid-column: 1 / -1; }
+.cam { background: #0b0f13; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.cam .t { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 12px; }
+.cam .t .seg { margin-left: auto; } .cam .t .seg button { padding: 1px 7px; font-size: 11px; }
+.cam img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; background: #050709; }
+#events { font: 12px/1.5 ui-monospace, "JetBrains Mono", monospace; padding: 8px 12px; height: 268px; overflow: auto; color: #b9c4cf; }
+#events div span { color: var(--muted); margin-right: 8px; }
+.sysbar { display: flex; gap: 6px; align-items: center; padding: 6px 16px; border-bottom: 1px solid var(--line); background: #10161c; flex-wrap: wrap; }
+.sysbar .lbl { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .8px; margin-right: 4px; }
+.part { display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px 4px 3px 8px; }
+.part .nm { cursor: pointer; } .part .nm:hover { text-decoration: underline; }
+.part .dt { color: var(--muted); font-size: 11px; }
+.part button, .sysbar .btn { padding: 2px 8px; font-size: 11px; border-radius: 6px; }
+.part button { background: var(--panel2); border: 1px solid var(--line); color: var(--text); cursor: pointer; font: inherit; font-size: 11px; }
+.part button:disabled { opacity: .35; cursor: default; }
+.st-run { background: var(--ok); } .st-stop { background: #4b5560; } .st-ext { background: var(--accent); } .st-bad { background: var(--bad); }
+#logbox { position: fixed; inset: 8% 10%; background: #0b0f13; border: 1px solid var(--line); border-radius: 10px; display: none; flex-direction: column; z-index: 9; box-shadow: 0 20px 60px #000a; }
+#logbox header { padding: 8px 12px; } #logbox pre { margin: 0; padding: 10px 12px; overflow: auto; flex: 1; font: 11.5px/1.45 ui-monospace, monospace; color: #c9d1d9; white-space: pre-wrap; }
+@media (max-width: 1100px) { main, .bottom { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>AGV Fleet Manager<small>simulation · agv_fms</small></h1>
+  <div class="kpis" id="kpis"></div>
+</header>
+<div class="sysbar" id="sysbar"><span class="lbl">System</span><span id="parts" style="display:contents"></span>
+  <button class="btn" id="startall" style="margin-left:auto">Start all</button><button class="btn ghost" id="stopall">Stop all</button></div>
+<div id="logbox"><header><b id="logtitle">log</b><button class="btn ghost" style="margin-left:auto" onclick="closeLog()">Close</button></header><pre id="logtext"></pre></div>
+
+<main>
+  <section class="card">
+    <h2>Warehouse map <span class="right muted" id="maphint">click a tag to use it in the task form</span></h2>
+    <div id="mapwrap"><canvas id="map"></canvas><div class="legend">tags · lanes (both directions) · dock tags ▫ · routes in robot colour</div></div>
+  </section>
+
+  <div class="col">
+    <section class="card">
+      <h2>Robots</h2>
+      <table><thead><tr><th>Robot</th><th>Mode</th><th>Battery</th><th>Tag → goal</th><th>Task</th><th>Queue</th></tr></thead><tbody id="robots"></tbody></table>
+    </section>
+
+    <section class="card">
+      <h2>Tasks</h2>
+      <div class="tabs"><button class="tab on" data-tab="single">Single task</button><button class="tab" data-tab="gen">Task generator</button></div>
+      <div id="tab-single" class="formrow">
+        <div class="seg" id="types">
+          <button data-t="delivery" class="on">Delivery</button><button data-t="patrol">Patrol</button>
+          <button data-t="goto">Go to</button><button data-t="charge">Charge</button>
+        </div>
+        <div class="grid2">
+          <label id="lA">Pickup tag<input id="tagA" type="number" placeholder="e.g. 128"></label>
+          <label id="lB">Drop-off tag<input id="tagB" type="number" placeholder="e.g. 57"></label>
+          <label id="lX">Wait at each [s]<input id="extra" type="number" value="3" min="0"></label>
+          <label>Robot<select id="robot"><option value="">any (auction)</option></select></label>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
+          <label style="flex-direction:row;align-items:center;gap:6px"><input id="high" type="checkbox"> high priority</label>
+          <button class="btn" id="send" style="margin-left:auto">Submit task</button>
+        </div>
+        <div class="hint" id="hint"></div>
+      </div>
+      <div id="tab-gen" class="formrow" style="display:none">
+        <div class="grid2">
+          <label>Number of tasks<input id="gcount" type="number" value="6" min="1"></label>
+          <label>One every [s]<input id="ginterval" type="number" value="15" min="1"></label>
+          <label>Random seed<input id="gseed" type="number" value="1"></label>
+          <label>Kinds<span style="display:flex;gap:10px;padding:6px 0"><span><input id="gdel" type="checkbox" checked> delivery</span><span><input id="gpat" type="checkbox"> patrol</span></span></label>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="gstart">Start generator</button><button class="btn ghost" id="gstop">Stop</button></div>
+        <div class="hint" id="ghint">Random deliveries / patrols between storage tags (more than 6 m apart). Same seed = same task list.</div>
+      </div>
+    </section>
+  </div>
+
+  <div class="bottom">
+    <section class="card">
+      <h2>Auctions <span class="right muted">every robot bids: predicted finish time and battery · the earliest finish wins</span></h2>
+      <div id="auctions"></div>
+    </section>
+    <section class="card">
+      <h2>Events</h2>
+      <div id="events"></div>
+    </section>
+  </div>
+
+  <section class="card camrow">
+    <h2>Cameras <span class="right"><span class="seg" id="camall"><button data-c="front" class="on">front</button><button data-c="down">down</button><button data-c="off">off</button></span></span></h2>
+    <div id="cams"></div>
+  </section>
+</main>
+
+<script>
+const COL = { black: '#c9d1d9', red: '#ff5d5d', blue: '#4aa3ff', green: '#3ccf8e', orange: '#ff9f43', grey: '#9aa5b1' };
+const $ = id => document.getElementById(id);
+let MAP = null, STATE = null, PAGE = null, type = 'delivery';
+const shown = {}, target = {};          // smooth robot poses: shown -> target
+
+// ---------------------------------------------------------------- map (world rotated: +y right, +x down)
+const cv = $('map'), ctx = cv.getContext('2d');
+let view = null;
+function fit() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!MAP) return;
+  const xs = Object.values(MAP.nodes).map(p => p[0]), ys = Object.values(MAP.nodes).map(p => p[1]);
+  const x0 = Math.min(...xs) - 1.2, x1 = Math.max(...xs) + 1.2, y0 = Math.min(...ys) - 1.2, y1 = Math.max(...ys) + 1.2;
+  const s = Math.min(r.width / (y1 - y0), r.height / (x1 - x0));
+  view = { s, ox: (r.width - (y1 - y0) * s) / 2 - y0 * s, oy: (r.height - (x1 - x0) * s) / 2 - x0 * s };
+}
+const sx = (x, y) => [view.ox + y * view.s, view.oy + x * view.s];
+function draw() {
+  if (!MAP || !view) return setTimeout(() => requestAnimationFrame(draw), 100);
+  const W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
+  ctx.lineWidth = 1.2; ctx.strokeStyle = '#2b3a49';
+  ctx.beginPath();
+  for (const [a, b] of MAP.edges) { const p = MAP.nodes[a], q = MAP.nodes[b]; if (!p || !q) continue;
+    const [u1, v1] = sx(...p), [u2, v2] = sx(...q); ctx.moveTo(u1, v1); ctx.lineTo(u2, v2); }
+  ctx.stroke();
+  const docks = new Set(Object.values(MAP.docks).map(String));
+  for (const [id, p] of Object.entries(MAP.nodes)) {
+    const [u, v] = sx(...p);
+    ctx.fillStyle = docks.has(id) ? '#f5b942' : '#5d7184';
+    ctx.fillRect(u - 2, v - 2, 4, 4);
+  }
+  // selected tags
+  for (const [inp, c] of [['tagA', '#4aa3ff'], ['tagB', '#a98bff']]) {
+    const p = MAP.nodes[$(inp).value]; if (!p) continue;
+    const [u, v] = sx(...p); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(u, v, 8, 0, 7); ctx.stroke();
+  }
+  if (STATE) for (const r of STATE.robots) {
+    const c = COL[r.colour] || '#9aa5b1';
+    const t = target[r.name]; if (!t) continue;
+    const s = shown[r.name] = shown[r.name] || { ...t };
+    s.x += (t.x - s.x) * 0.3; s.y += (t.y - s.y) * 0.3;
+    let dy = Math.atan2(Math.sin(t.yaw - s.yaw), Math.cos(t.yaw - s.yaw)); s.yaw += dy * 0.3;
+    // route
+    if (r.route && r.route.length && r.next != null && r.nav !== 'ARRIVED' && r.nav !== 'IDLE') {
+      const i = r.route.indexOf(r.next); const rest = i >= 0 ? r.route.slice(i) : r.route;
+      ctx.strokeStyle = c; ctx.globalAlpha = 0.85; ctx.lineWidth = 3; ctx.setLineDash([7, 5]); ctx.beginPath();
+      ctx.moveTo(...sx(s.x, s.y)); for (const n of rest) { const p = MAP.nodes[n]; if (p) ctx.lineTo(...sx(...p)); }
+      ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      const g = MAP.nodes[r.route[r.route.length - 1]]; if (g) { const [u, v] = sx(...g); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(u, v, 5, 0, 7); ctx.fill(); }
+    }
+    // body: 0.60 x 0.515 m, drawn 1.6x larger so it is visible
+    const [u, v] = sx(s.x, s.y), k = view.s * 2.0, a = Math.PI / 2 - s.yaw;
+    ctx.save(); ctx.translate(u, v); ctx.rotate(a);
+    ctx.fillStyle = r.mode === 'OFFLINE' ? '#333' : c; ctx.strokeStyle = '#0b0f13'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(-0.3 * k, -0.26 * k, 0.6 * k, 0.52 * k, 3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#0b0f13'; ctx.beginPath(); ctx.moveTo(0.3 * k, 0); ctx.lineTo(0.12 * k, -0.12 * k); ctx.lineTo(0.12 * k, 0.12 * k); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = r.colour === 'black' || r.colour === 'orange' || r.colour === 'green' ? '#0b0f13' : '#fff';
+    ctx.font = `700 ${Math.max(9, 0.42 * k)}px Inter, system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(r.name.replace(/\D/g, ''), u, v); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+  }
+  setTimeout(() => requestAnimationFrame(draw), 66);           // ~15 frames per second is smooth enough and keeps the CPU free
+}
+cv.addEventListener('click', e => {
+  if (!MAP || !view) return;
+  const r = cv.getBoundingClientRect(), u = e.clientX - r.left, v = e.clientY - r.top;
+  let best = null, bd = 1e9;
+  for (const [id, p] of Object.entries(MAP.nodes)) { const [a, b] = sx(...p); const d = Math.hypot(a - u, b - v); if (d < bd) { bd = d; best = id; } }
+  if (bd > 14) return;
+  const two = type === 'delivery' || type === 'patrol';
+  if (!two || !$('tagA').value || ($('tagA').value && $('tagB').value)) { $('tagA').value = best; if (two) $('tagB').value = ''; }
+  else $('tagB').value = best;
+  $('maphint').textContent = `tag ${best}`;
+});
+
+// ---------------------------------------------------------------- task form
+function setType(t) {
+  type = t; document.querySelectorAll('#types button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  const show = (id, on) => $(id).style.visibility = on ? 'visible' : 'hidden';
+  $('lA').firstChild.textContent = t === 'patrol' ? 'From tag' : t === 'goto' ? 'Goal tag' : 'Pickup tag';
+  $('lB').firstChild.textContent = t === 'patrol' ? 'To tag' : 'Drop-off tag';
+  $('lX').firstChild.textContent = t === 'patrol' ? 'Loops' : 'Wait at each [s]';
+  $('extra').value = t === 'patrol' ? 2 : 3;
+  show('lA', t !== 'charge'); show('lB', t === 'delivery' || t === 'patrol'); show('lX', t === 'delivery' || t === 'patrol');
+}
+document.querySelectorAll('#types button').forEach(b => b.onclick = () => setType(b.dataset.t));
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+  $('tab-single').style.display = b.dataset.tab === 'single' ? '' : 'none'; $('tab-gen').style.display = b.dataset.tab === 'gen' ? '' : 'none';
+});
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return r.json();
+}
+$('send').onclick = async () => {
+  const tags = type === 'charge' ? [] : type === 'goto' ? [+$('tagA').value] : [+$('tagA').value, +$('tagB').value];
+  if (tags.some(x => !x && x !== 0)) return $('hint').textContent = 'choose the tag(s): type them or click on the map';
+  if (type === 'charge' && !$('robot').value) return $('hint').textContent = 'a charge task needs a robot';
+  const body = { type, tags, robot: $('robot').value, priority: $('high').checked };
+  if (type === 'patrol') body.loops = +$('extra').value || 1; else body.wait_s = +$('extra').value || 0;
+  const r = await post('/api/task', body);
+  $('hint').textContent = r.ok ? `${r.task_id} submitted - auction follows` : `not sent: ${r.message}`;
+};
+$('gstart').onclick = async () => {
+  const r = await post('/api/generate', { count: +$('gcount').value, interval_s: +$('ginterval').value, seed: +$('gseed').value,
+    delivery: $('gdel').checked, patrol: $('gpat').checked });
+  $('ghint').textContent = r.ok ? 'generator running' : r.message;
+};
+$('gstop').onclick = async () => { await post('/api/generate/stop', {}); $('ghint').textContent = 'generator stopped'; };
+
+// ---------------------------------------------------------------- cameras
+let camMode = 'front';
+function buildCams() {
+  $('cams').innerHTML = '';
+  for (const r of MAP.robots) {
+    const d = document.createElement('div'); d.className = 'cam';
+    d.innerHTML = `<div class="t"><span class="dot" style="background:${COL[MAP.colours[r]]}"></span><b>${r}</b><span class="muted" id="cl-${r}"></span></div>
+      <img id="cam-${r}" alt="${r} camera">`;
+    $('cams').appendChild(d);
+  }
+  setCams(camMode);
+}
+function setCams(m) {
+  camMode = m; document.querySelectorAll('#camall button').forEach(b => b.classList.toggle('on', b.dataset.c === m));
+  for (const r of MAP.robots) {
+    const img = $('cam-' + r); if (!img) continue;
+    img.onload = img.onerror = () => { if (camMode !== 'off') setTimeout(() => img.src = `/snap/${r}/${camMode}?t=${Date.now()}`, 220); };
+    img.src = m === 'off' ? '' : `/snap/${r}/${m}?t=${Date.now()}`;
+    $('cl-' + r).textContent = m === 'off' ? 'off' : m + ' camera';
+  }
+}
+document.querySelectorAll('#camall button').forEach(b => b.onclick = () => setCams(b.dataset.c));
+
+// ---------------------------------------------------------------- state -> tables
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function battColour(b) { return b > 0.5 ? 'var(--ok)' : b > 0.25 ? 'var(--warn)' : 'var(--bad)'; }
+function render(S) {
+  const k = S.kpi, online = S.robots.filter(r => r.mode !== 'OFFLINE').length;
+  $('kpis').innerHTML = [['Robots online', `${online}/${S.robots.length}`], ['Tasks', k.total], ['In progress', k.active],
+    ['Completed', k.completed], ['Failed', k.failed],
+    ['Generator', k.generator ? `${k.generator.sent}/${k.generator.count}` : '—']]
+    .map(([a, b]) => `<div class="kpi"><b>${b}</b><span>${a}</span></div>`).join('');
+  $('robots').innerHTML = S.robots.map(r => `<tr>
+    <td><span class="dot" style="background:${COL[r.colour]}"></span> <b>${r.name}</b></td>
+    <td><span class="badge b-${r.mode}">${r.mode}</span></td>
+    <td><span class="batt"><i style="width:${(100 * r.battery).toFixed(0)}%;background:${battColour(r.battery)}"></i></span>${(100 * r.battery).toFixed(0)}%</td>
+    <td>${r.tag ?? '—'}${r.goal_tag > 0 ? ' → ' + r.goal_tag : ''}</td>
+    <td>${esc(r.task) || '<span class="muted">—</span>'}</td>
+    <td class="muted">${(r.queue || []).map(esc).join(', ') || '—'}</td></tr>`).join('');
+  for (const r of S.robots) if (r.x !== undefined) target[r.name] = { x: r.x, y: r.y, yaw: r.yaw };
+  $('auctions').innerHTML = S.tasks.filter(t => !t.id.startsWith('Charge') || t.status !== 'COMPLETED').slice(0, 14).map(t => {
+    const bids = Object.entries(t.bids || {});
+    const ok = bids.filter(([, b]) => b.feasible).sort((a, b) => a[1].finish - b[1].finish);
+    const no = bids.filter(([, b]) => !b.feasible);
+    const t0 = ok.length ? ok[0][1].finish : 0;
+    const rows = ok.map(([r, b]) => `<tr class="${r === t.winner ? 'win' : ''}">
+        <td><span class="dot" style="background:${COL[MAP.colours[r]]}"></span> ${r} ${r === t.winner ? '<span class="won">WON</span>' : ''}</td>
+        <td>${b.start_tag}</td><td>${(100 * b.soc0).toFixed(0)}% → ${(100 * b.soc1).toFixed(0)}%</td><td>${b.queue}</td>
+        <td>+${b.added.toFixed(1)} s</td><td>${b.finish === t0 ? 'earliest' : '+' + (b.finish - t0).toFixed(1) + ' s'}</td></tr>`).join('')
+      + no.map(([r, b]) => `<tr class="nobid"><td>${r}</td><td colspan="5">no bid: ${esc(b.reason)}</td></tr>`).join('');
+    const where = (t.tags || []).join(' → ');
+    return `<div class="auction"><div class="head"><b>${esc(t.id)}</b><span class="muted">${esc(t.type)} ${where}${t.loops > 1 ? ' ×' + t.loops : ''}</span>
+      <span class="badge b-${t.status}">${t.status}</span>${t.robot ? `<span>→ <b>${t.robot}</b></span>` : ''}</div>
+      ${bids.length ? `<table><thead><tr><th>Robot</th><th>From tag</th><th>Battery now → after</th><th>Queue</th><th>Added cost</th><th>Predicted finish</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+      ${t.detail && t.status !== 'BIDDING' ? `<div class="detail">${esc(t.detail)}</div>` : ''}</div>`;
+  }).join('') || '<div class="auction muted">No tasks yet. Submit one, or start the generator.</div>';
+  $('events').innerHTML = S.events.map(([ts, e]) => `<div><span>${new Date(ts * 1000).toLocaleTimeString()}</span>${esc(e)}</div>`).join('');
+}
+// ---------------------------------------------------------------- system parts
+let logPart = null;
+async function pollSystem() {
+  try {
+    const S = await (await fetch('/api/system')).json();
+    $('parts').innerHTML = S.parts.map(p => {
+      const cls = p.state === 'running' ? (p.elsewhere ? 'st-ext' : 'st-run') : p.state.startsWith('exited') ? 'st-bad' : 'st-stop';
+      const tip = p.elsewhere ? 'running - started elsewhere (terminal)' : p.state;
+      return `<span class="part" title="${esc(p.cmd)}"><span class="dot ${cls}" title="${tip}"></span>
+        <span class="nm" onclick="openLog('${p.id}','${esc(p.label)}')">${esc(p.label)}</span><span class="dt">${esc(p.detail)}</span>
+        <button onclick="sys('start','${p.id}')" ${p.state === 'running' ? 'disabled' : ''}>▶</button>
+        <button onclick="sys('stop','${p.id}')" ${p.managed ? '' : 'disabled'}>■</button></span>`;
+    }).join('');
+    $('startall').textContent = S.starting ? 'Starting…' : 'Start all';
+    if (logPart) $('logtext').textContent = await (await fetch('/api/system/log?id=' + logPart)).text();
+  } catch (e) { }
+  setTimeout(pollSystem, 1500);
+}
+async function sys(what, id) { const r = await post('/api/system/' + what, id === 'all' ? { all: true } : { id }); $('hint').textContent = r.message || ''; }
+function openLog(id, label) { logPart = id; $('logtitle').textContent = label + ' - log'; $('logbox').style.display = 'flex'; }
+function closeLog() { logPart = null; $('logbox').style.display = 'none'; }
+$('startall').onclick = () => sys('start', 'all');
+$('stopall').onclick = () => sys('stop', 'all');
+
+async function poll() {
+  try { const r = await fetch('/api/state'); STATE = await r.json();
+    if (PAGE && STATE.page !== PAGE) return location.reload();       // index.html changed: load the new page
+    PAGE = STATE.page; render(STATE); } catch (e) { }
+  setTimeout(poll, 300);
+}
+(async () => {
+  MAP = await (await fetch('/api/map')).json();
+  for (const r of MAP.robots) $('robot').insertAdjacentHTML('beforeend', `<option>${r}</option>`);
+  setType('delivery'); fit(); buildCams(); window.addEventListener('resize', fit);
+  requestAnimationFrame(draw); poll(); pollSystem();
+})();
+</script>
+</body>
+</html>

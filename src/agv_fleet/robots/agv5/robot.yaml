@@ -3,6 +3,7 @@ name: agv5
 number: 5
 colour: orange
 rgba: 0.96 0.55 0.05 1
+jack: true
 charging_station: charging_station_5
 dock_tag: 305
 start:
@@ -14,6 +15,7 @@ topics:
   goal: /agv5/agv/goal_node
   status: /agv5/agv/status
   cmd_vel: /agv5/cmd_vel
+  jack: /agv5/jack/cmd
 frames:
   base: agv5/base_footprint
   odom: agv5/odom

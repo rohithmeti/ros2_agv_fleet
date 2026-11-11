@@ -1,6 +1,7 @@
 #include "fms_common/tag_graph.hpp"
 #include <cmath>
 #include <limits>
+#include <queue>
 #include <stdexcept>
 #include <yaml-cpp/yaml.h>
 
@@ -29,6 +30,33 @@ int TagGraph::nearest_tag(double x, double y) const
 double TagGraph::distance(int a, int b) const
 {
   return (xy[wp(a)] - xy[wp(b)]).norm();
+}
+
+std::vector<int> TagGraph::shortest_path(int from, int to, const std::set<int> & avoid) const
+{
+  const std::size_t n = xy.size(), s = wp(from), goal = wp(to);
+  std::vector<double> d(n, std::numeric_limits<double>::infinity());
+  std::vector<std::size_t> prev(n, n);
+  using Item = std::pair<double, std::size_t>;
+  std::priority_queue<Item, std::vector<Item>, std::greater<Item>> q;
+  d[s] = 0.0;
+  q.push({0.0, s});
+  while (!q.empty()) {
+    const auto [c, u] = q.top();
+    q.pop();
+    if (u == goal) {break;}
+    if (c > d[u]) {continue;}
+    for (const auto li : graph.lanes_from(u)) {
+      const std::size_t v = graph.get_lane(li).exit().waypoint_index();
+      if (v != goal && avoid.count(wp_to_tag[v])) {continue;}
+      const double nc = c + (xy[u] - xy[v]).norm();
+      if (nc < d[v]) {d[v] = nc; prev[v] = u; q.push({nc, v});}
+    }
+  }
+  if (!std::isfinite(d[goal])) {return {};}
+  std::vector<int> path;
+  for (std::size_t v = goal; v != n; v = prev[v]) {path.push_back(wp_to_tag[v]);}
+  return {path.rbegin(), path.rend()};
 }
 
 TagGraph load_tag_graph(const std::string & path, const std::string & map_name)

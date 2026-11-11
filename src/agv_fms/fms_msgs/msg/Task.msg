@@ -1,5 +1,5 @@
 # One job for the fleet. Places are AprilTag ids (nodes of the tag graph).
-uint8 DELIVERY=0     # tags = [pickup, dropoff]: drive to pickup, wait, drive to dropoff, wait
+uint8 DELIVERY=0     # tags = [pickup, dropoff]: drive to pickup, (jack up,) wait, drive to dropoff, (jack down,) wait
 uint8 PATROL=1       # tags = [a, b]: drive a -> b -> a ... `loops` times (ends at b)
 uint8 CHARGE=2       # tags = []: drive to the robot's own charger and charge to the recharge level
 uint8 GOTO=3         # tags = [goal]: drive there

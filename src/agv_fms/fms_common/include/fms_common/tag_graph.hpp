@@ -2,6 +2,7 @@
 // Every lane is added in BOTH directions (bidirectional topological graph); dock tags are chargers.
 #pragma once
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +25,9 @@ struct TagGraph
   int tag(std::size_t wp) const {return wp_to_tag.at(wp);}
   int nearest_tag(double x, double y) const;
   double distance(int tag_a, int tag_b) const;
+  // shortest path (tag ids, from .. to) over the lanes, never through `avoid` tags (except from / to);
+  // empty if there is none
+  std::vector<int> shortest_path(int from, int to, const std::set<int> & avoid = {}) const;
 };
 
 // map_name: the floor name used inside the graph (one floor here)

@@ -2,7 +2,8 @@
 to the next lane heading, drive the lane. Tags on a straight run are driven over without stopping (the down camera still
 corrects the position as it passes); stop_at_every_node:=true restores the old stop-everywhere behaviour.
 
-In : /agv/goal_node (Int32 tag id; -1 = cancel), TF map->base (tag localised), TF base->det_down_<id> (final centring)
+In : /agv/goal_node (Int32 tag id; -1 = cancel), /agv/route_cmd (Int32MultiArray: drive exactly along these tags;
+     sent again with more tags while driving = extend the route), TF map->base (tag localised), TF base->det_down_<id>
 Out: /cmd_vel_nav (-> safety_stop -> /cmd_vel), /agv/status (String), /agv/route (String)
 Per leg: TURN (in place to lane heading) -> DRIVE (carrot on the lane line, cross-track corrected, speed ramps up with
          `accel` and down with `decel` towards the next stop node) -> CENTRE (last ~0.3 m: down camera error to the
@@ -16,7 +17,7 @@ from rclpy.time import Time
 from tf2_ros import Buffer, TransformListener
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import Twist, PoseStamped, PointStamped, Point
-from std_msgs.msg import Bool, Int32, String
+from std_msgs.msg import Bool, Int32, Int32MultiArray, String
 from visualization_msgs.msg import Marker, MarkerArray
 from .graph import TagGraph
 from .geom import wrap, tf_to_mat, xyyaw
@@ -50,6 +51,9 @@ class TagNavigator(Node):
         self.cmd = self.create_publisher(Twist, 'cmd_vel_nav', 10)       # safety_stop filters it -> /cmd_vel
         self.status = self.create_publisher(String, 'agv/status', 10)
         self.create_subscription(Int32, 'agv/goal_node', self.on_goal, 10)
+        # explicit route (fleet manager / traffic scheduler): drive exactly along these tags, stop at the last one.
+        # Sent again with more tags while driving, the route is extended without stopping.
+        self.create_subscription(Int32MultiArray, 'agv/route_cmd', self.on_route, 10)
         # RViz: "2D Goal Pose" tool (/goal_pose) or "Publish Point" tool (/clicked_point) -> nearest tag is the goal
         self.pick_radius = p('pick_radius', 0.6).value
         self.create_subscription(PoseStamped, 'goal_pose', lambda m: self.pick(m.pose.position.x, m.pose.position.y), 10)
@@ -76,6 +80,35 @@ class TagNavigator(Node):
             return
         self.get_logger().info(f'clicked tag {n}')
         self.on_goal(Int32(data=n))
+
+    def on_route(self, m):
+        path = list(m.data)
+        if not path:
+            self.route = []
+            return self.stop('IDLE')
+        bad = [t for t in path if t not in self.g.nodes]
+        if bad:
+            return self.get_logger().warn(f'route_cmd: unknown tags {bad}')
+        for a, b in zip(path, path[1:]):
+            if all(n != b for n, _ in self.g.adj[a]):
+                return self.get_logger().warn(f'route_cmd: no lane {a} -> {b}')
+        moving = self.state in ('TURN', 'DRIVE', 'CENTRE') and self.route
+        if moving and self.route[self.i] in path:          # extension (or shortening) of the route being driven
+            k = path.index(self.route[self.i])
+            self.route = self.route[:self.i] + path[k:]
+            self.goal = path[-1]
+            return
+        pose = self.pose()
+        if pose is None:
+            return self.get_logger().warn('route_cmd: not localised yet')
+        start = self.g.nearest(pose[0], pose[1])
+        if path[0] != start:
+            if any(n == path[0] for n, _ in self.g.adj[start]):
+                path = [start] + path
+            else:
+                return self.get_logger().warn(f'route_cmd: route must start at or next to tag {start}, not {path[0]}')
+        self.route, self.i, self.goal, self.state = path, 0, path[-1], 'TURN'
+        self.get_logger().info(f'route (commanded) {path}')
 
     def on_goal(self, m):
         if m.data < 0:
@@ -185,6 +218,7 @@ class TagNavigator(Node):
         if self.state == 'DRIVE' and not stop_here and prev is not None and (d < 0.10 or along >= ln - 0.05):
             self.get_logger().info(f'node {tid} passed')            # straight on: drive over it
             self.i += 1
+            self.publish_status()                                 # at once: the traffic scheduler waits for it
             return
         if d < self.centre_dist and self.state == 'DRIVE' and stop_here:
             self.stop('CENTRE')
@@ -211,6 +245,7 @@ class TagNavigator(Node):
             self.stop('ARRIVED')
         else:
             self.stop('TURN')
+        self.publish_status()
 
     def draw_route(self):
         ma = MarkerArray()
@@ -235,6 +270,9 @@ class TagNavigator(Node):
 
     def report(self):
         self.draw_route()
+        self.publish_status()
+
+    def publish_status(self):
         pose = self.pose()                                          # published also when IDLE: the fleet adapter needs the pose
         self.status.publish(String(data=json.dumps(
             {'state': 'BLOCKED' if (self.blocked and self.state in ('DRIVE', 'CENTRE', 'TURN')) else self.state, 'goal': self.goal, 'route': self.route, 'next': self.route[self.i] if self.route else None,

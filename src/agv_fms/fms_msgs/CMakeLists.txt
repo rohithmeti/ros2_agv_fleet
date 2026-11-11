@@ -5,6 +5,7 @@ find_package(builtin_interfaces REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   msg/Task.msg msg/BidNotice.msg msg/BidProposal.msg msg/TaskAssignment.msg msg/TaskState.msg msg/RobotState.msg
+  msg/TrafficReservation.msg msg/TrafficCheckpoint.msg msg/TrafficAssignment.msg
   srv/SubmitTask.srv
   DEPENDENCIES builtin_interfaces)
 ament_export_dependencies(rosidl_default_runtime)

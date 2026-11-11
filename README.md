@@ -12,6 +12,9 @@ This workspace contains three layers, each built on the one below:
 
 Everything runs in simulation on one computer. Nothing here has been run on a real robot yet.
 
+![The five AGVs on their dock tags in front of their charging stations (Gazebo)](docs/media/fleet_charging_stations.png)
+*The five AGVs (agv1-agv5) on their dock tags in front of their charging stations, in Gazebo.*
+
 ---
 
 ## Contents
@@ -70,7 +73,7 @@ source install/setup.bash
 In **every new terminal**: `source ~/ros2_agv/install/setup.bash`.
 With `--symlink-install`, edits to existing Python / launch / YAML / RViz files apply on the next launch; **new files and
 any C++ change need a rebuild** (`colcon build --symlink-install --packages-select <package>`).
-Optional: `sudo rosdep init; rosdep update; rosdep install --from-paths src old_agv --ignore-src -y`.
+Optional: `sudo rosdep init; rosdep update; rosdep install --from-paths src --ignore-src -y`.
 
 ## 3. Quick start
 ```bash
@@ -107,8 +110,27 @@ camera** (80 deg) and a **down camera** under the chassis (140 deg, lens 7 cm ab
 | `number` | `''` | digit drawn on the top cover (seven-segment, real geometry) |
 | `cam_hz`, `front_px`, `down_px` | 30, 800, 640 | camera rate and image sizes |
 | `lidar_hz`, `lidar_samples`, `lidar_range` | 10, 720, 12.0 | lidar rate, points per turn, range |
+| `jack` | `false` | `true`: jacking AGV with a lift plate (below). The fleet uses `true` |
 
 Gazebo's diff-drive limits acceleration (0.8 m/s^2 up, 1.0 m/s^2 braking, 2.5 rad/s^2), so speed never jumps.
+
+**Jack (`jack:=true`).** A lift plate (0.40 x 0.36 m, centred on the drive axle) lies on the top cover and is raised by a
+centre column with four guide rods: prismatic joint `lift_joint`, stroke **60 mm in 3 s** (20 mm/s), like the lifting
+units of warehouse "latent" AGVs. Command: `/<ns>/jack/cmd` (`std_msgs/Float64`, lift height in m, **0 .. 0.06 only**);
+the height is `lift_joint` in `/<ns>/joint_states`.
+```bash
+ros2 topic pub --once /agv3/jack/cmd std_msgs/msg/Float64 "{data: 0.06}"     # up   (0.0 = down)
+```
+What changes on the robot with a jack:
+* **Lidar in the nose.** The plate covers the top, so the lidar sits in the front of the chassis (scan plane 0.21 m)
+  and looks **forward only (183 deg)**. It sees the whole stop corridor ahead and, unlike the top lidar, the *bodies* of
+  other robots. It does **not** see beside or behind the robot: only about a quarter of the area the body sweeps
+  when turning on the spot is watched (section 7.5).
+* The number is on the lift plate (moves with it); the e-stop button stands on the cover in front of the plate.
+* Gazebo drive: `JointPositionController` in velocity mode (constant speed, holds its height under load, nothing to
+  tune). Measured: 0 -> 60 mm in 3.0 s, held at 60.00 mm; with a 20 kg box on the plate 4.4 s, the box rose 60 mm and
+  stayed on the plate while driving. Do not send values below 0: the plate then parks on its lower end stop and stays
+  there until the robot is spawned again (a limit of the physics engine, explained at `lift_joint` in the xacro).
 The original concept model is kept as `urdf/agv_01_concept.urdf`.
 
 ### 4.2 The warehouse and the tag grid
@@ -129,7 +151,6 @@ Wait for `localised from tag 1 (down)`. Then give a goal:
 * **By hand:** Gazebo's left panel (Teleop): tick the keyboard box, click the 3D view, use the keys (passes through the safety stop).
 
 Options: `layout:=grid` (older map with diagonal lanes), `rviz:=false`, `x:= y:= yaw:=` (start pose, must be on a tag).
-Version 1 (first small AGV, 10 x 10 m room, 20 tags) is kept in `old_agv/` - see [old_agv/README.md](old_agv/README.md).
 
 ---
 
@@ -188,7 +209,7 @@ ros2 run fms_bringup fms_status               # live table: mode, tag, goal, bat
 ### 6.2 Give tasks
 | Task | Command | What the robot does |
 |---|---|---|
-| delivery | `ros2 run fms_bringup fms_task delivery 128 57 --wait 3` | drive to tag 128, wait 3 s (load), drive to tag 57, wait 3 s (unload) |
+| delivery | `ros2 run fms_bringup fms_task delivery 128 57 --wait 3` | drive to tag 128, **jack up**, wait 3 s, drive to tag 57, **jack down**, wait 3 s (without a jack: only the waits) |
 | patrol | `ros2 run fms_bringup fms_task patrol 99 137 --loops 2` | 99 -> 137 -> 99 -> 137 |
 | go to | `ros2 run fms_bringup fms_task goto 57` | drive to tag 57 |
 | charge | `ros2 run fms_bringup fms_task charge --robot agv2` | drive to its charger, charge to `recharge_soc` |
@@ -226,6 +247,7 @@ Tasks are given by hand (or by a script) for now; an automatic task generator fo
 | `robot.v_max`, `a_max`, `w_max`, `alpha_max` | 0.6, 0.4, 1.0, 2.0 | motion limits used for the time prediction |
 | `robot.battery.voltage / capacity_ah / charging_current` | 24 V / 0.5 Ah / 5 A | battery (deliberately small so that charging decisions show up within minutes) |
 | `robot.ambient_power`, `tool_power`, `mass`, `friction` | 40 W, 0 W, 25 kg, 0.02 | power model |
+| `robot.jack_height`, `jack_time`, `jack_timeout` | 0.06 m, 3 s, 15 s | delivery with a jack: lift height; time of one lift or lower (added to the predicted task time); the task FAILS if the jack is not at its height by the timeout |
 | `robot.threshold_soc`, `recharge_soc` | 0.2, 1.0 | never plan below 20 %; charge to 100 % |
 | `robot.return_to_charger_when_idle` | true | go home and charge after the last task |
 | `initial_soc.agvN` | 1.0 | battery of each robot at start (battery simulator) |
@@ -279,6 +301,11 @@ Checks the lidar against the **real footprint** (0.60 x 0.515 m + 5 cm each side
 (stop distance = 0.08 m + 0.25 s x speed + speed^2 / 1.2), blocks a turn that would sweep the body into an obstacle, caps the
 speed (0.8 m/s, 1.0 rad/s) and stops if the lidar or the commands go silent for 0.5 s. Robots avoid each other only with
 this stop - there is no traffic management yet (section 14).
+
+With the jack (the fleet) the lidar is in the nose and sees 183 deg forward: the corridor ahead of the nose is fully
+covered and a robot ahead is detected at its body, but the turn check only sees what is in front of the nose (about
+24 % of the swept area); an obstacle beside or behind a turning robot is not detected. Reversing was already limited
+to creeping (0.05 m/s).
 
 ---
 
@@ -335,6 +362,7 @@ and battery next to the prediction made at assignment - the basis for checking a
 |---|---|
 | drive | `/agv3/cmd_vel` (from the safety stop) <- `/agv3/cmd_vel_nav` (from the navigator) |
 | sensors | `/agv3/scan`, `/agv3/odom`, `/agv3/camera/image_raw` + `camera_info`, `/agv3/camera_down/image_raw` + `camera_info`, `/agv3/joint_states` |
+| jack | `/agv3/jack/cmd` (std_msgs/Float64, lift height 0 .. 0.06 m); height = `lift_joint` in `/agv3/joint_states`; TF `agv3/lift_plate` |
 | navigation | goal `/agv3/agv/goal_node` (Int32 tag id, -1 cancels), RViz goal `/agv3/goal_pose`, status `/agv3/agv/status` (JSON: state, goal, route, next, pose), route `/agv3/agv/route_viz` |
 | fleet manager | battery `/agv3/battery_state` (sensor_msgs/BatteryState) |
 | TF | `map -> agv3/odom -> agv3/base_footprint -> agv3/base_link -> agv3/camera_*`, `agv3/lidar_1`; detections `agv3/det_down_N`, `agv3/det_front_N` |
@@ -403,7 +431,7 @@ same trips took about twice as long with the same accuracy.
   The prediction is about 1.5 x optimistic: the planner assumes smooth motion through corners, the AGV stops, creeps and
   centres on the tag at every turn. Calibrating this is the next step.
 
-### 11.3 Single AGV (Version 2, earlier tests at 0.3 m/s)
+### 11.3 Single AGV (earlier tests at 0.3 m/s)
 Out and back over 29 m (tag 1 -> 253 -> 1): estimate vs truth mean 0.5 cm, max 4.7 cm, heading max 2.4 deg, stopped 1.8 and
 1.9 cm from the goal tags.
 
@@ -426,7 +454,6 @@ ros2_agv/                              (colcon workspace)
 │       ├── fms_dispatcher/            auction
 │       ├── fms_battery_sim/           simulated battery
 │       └── fms_bringup/               launch, config, fms_task / fms_status
-└── old_agv/                           Version 1 (first small AGV, 10 x 10 m room, 20 tags)
 ```
 Not in the repository: `build/`, `install/`, `log/` (colcon output) and `reference/` (local reference copies).
 
@@ -448,13 +475,16 @@ Not in the repository: `build/`, `install/`, `log/` (colcon output) and `referen
   lane wait for each other forever (or push each other and lose their position). Next: lane/tag reservation on the
   bidirectional graph using the core's traffic schedule / blockade.
 * The time prediction is ~1.5 x optimistic (section 11.2); next: model the stop-and-centre behaviour at turns.
-* The battery is simulated (and deliberately small); there is no lift/jack device yet (planned, with `tool_power`).
+* The battery is simulated (and deliberately small). The jack's own energy is not in the battery model (it moves
+  2 x 3 s per delivery; `tool_power` is a constant load and stays 0); its time is in the prediction.
+* The jack lifts, but there is **no load model yet**: nothing is picked up at the pickup tag (no rack or tote in the world).
+* With the jack the lidar sees only forward (183 deg): nothing beside or behind the robot is detected (section 4.1).
 * Tasks are given by hand; a seeded random task generator for repeatable experiments is planned.
-* The 2D lidar plane (0.29 m) does not see low obstacles; a robot needs a tag in view to start.
+* The 2D lidar plane (0.21 m with the jack, 0.29 m without) does not see low obstacles; a robot needs a tag in view to start.
 * Simulation only; nothing has been tried on a real robot.
 
 Roadmap: (1) calibrate the time model, (2) task generator and experiment logging, (3) traffic deconfliction,
-(4) jack / lift mechanism and pick-and-place tasks.
+(4) racks / totes for the jack (drive under, lift, carry: attach with Gazebo's DetachableJoint).
 
 ## 15. Credits and licences
 * This workspace: Apache License 2.0, see [LICENSE](LICENSE).

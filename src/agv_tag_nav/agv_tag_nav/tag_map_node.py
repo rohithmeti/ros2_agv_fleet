@@ -50,6 +50,8 @@ class TagMapNode(Node):
             t.text = str(i)
             ma.markers.append(t)
         pub.publish(ma)
+        # also every 5 s: a display that misses the latched message (seen with RViz in the 5-robot fleet) gets it again
+        self.create_timer(5.0, lambda: pub.publish(ma))
         self.get_logger().info(f'tag map: {len(self.g.nodes)} nodes published as map->tag_N')
 
 

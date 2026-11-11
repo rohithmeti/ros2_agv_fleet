@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Task generator: sends random deliveries / patrols to the fleet manager and prints what happens to each of them.
+
+  fms_task_generator                         10 tasks, one every 20 s, deliveries only, seed 1
+  fms_task_generator --count 6 --interval 15 --kinds delivery,patrol --seed 3
+Random tasks go between storage tags (not the charging area) that are more than --min-dist m apart. The same seed gives
+the same task list, so experiments can be repeated. It keeps running until all its tasks are completed or failed
+(or --timeout), then prints a summary: actual vs predicted time per task."""
+import argparse
+import math
+import os
+import random
+import re
+import sys
+import time
+
+import rclpy
+import yaml
+from ament_index_python.packages import get_package_share_directory
+from rclpy.qos import QoSProfile, ReliabilityPolicy
+from fms_msgs.msg import Task, TaskAssignment, TaskState
+from fms_msgs.srv import SubmitTask
+
+STATUS = ['QUEUED', 'BIDDING', 'ASSIGNED', 'ACTIVE', 'COMPLETED', 'FAILED', 'CANCELLED']
+
+
+def log(msg):
+    print(f'[{time.strftime("%H:%M:%S")}] {msg}', flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--count', type=int, default=10)
+    ap.add_argument('--interval', type=float, default=20.0, help='seconds between two tasks (wall clock)')
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--kinds', default='delivery', help='delivery,patrol')
+    ap.add_argument('--wait', type=float, default=3.0, help='delivery: seconds at pickup and dropoff')
+    ap.add_argument('--loops', type=int, default=1, help='patrol: a -> b -> a ... loops')
+    ap.add_argument('--min-dist', type=float, default=6.0)
+    ap.add_argument('--timeout', type=float, default=1800.0, help='stop waiting for results after this many seconds')
+    a = ap.parse_args(rclpy.utilities.remove_ros_args(sys.argv)[1:])
+    kinds = [k for k in a.kinds.split(',') if k in ('delivery', 'patrol')] or ['delivery']
+
+    fleet = yaml.safe_load(open(os.path.join(get_package_share_directory('agv_fleet'), 'config', 'fleet.yaml')))
+    tmap = yaml.safe_load(open(os.path.join(get_package_share_directory('agv_tag_nav'), 'config', fleet['tag_map'])))
+    nodes = {int(k): (float(v['x']), float(v['y'])) for k, v in tmap['nodes'].items()}
+    service = set(int(i) for i in tmap.get('docks', {}).get('added_ids', []))
+    tags = sorted(k for k in nodes if k not in service)
+    rng = random.Random(a.seed)
+
+    rclpy.init()
+    node = rclpy.create_node('fms_task_generator')
+    cli = node.create_client(SubmitTask, '/fms/submit_task')
+    mine = {}                                       # task id -> {'desc', 'robot', 'status', 'detail'}
+    rel = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE)
+
+    def on_assign(m):
+        if m.task.id in mine:
+            mine[m.task.id]['robot'] = m.robot
+            log(f'{m.task.id}: auction won by {m.robot}')
+
+    def on_state(m):
+        t = mine.get(m.task_id)
+        if t is None:
+            return
+        s = STATUS[m.status] if m.status < len(STATUS) else '?'
+        if s in ('ACTIVE', 'COMPLETED', 'FAILED') and t['status'] != s:
+            log(f'{m.task_id}: {s.lower()} on {m.robot}' + (f' - {m.detail}' if s != 'ACTIVE' else ''))
+        if s == 'FAILED' and not m.robot:
+            log(f'{m.task_id}: FAILED - {m.detail}')
+        if t['status'] not in ('COMPLETED', 'FAILED'):
+            t['status'], t['detail'] = s, m.detail
+    node.create_subscription(TaskAssignment, '/fms/task_assignment', on_assign, rel)
+    node.create_subscription(TaskState, '/fms/task_state', on_state, rel)
+
+    log(f'task generator: {a.count} x {"/".join(kinds)}, one every {a.interval:.0f} s, seed {a.seed}, {len(tags)} storage tags')
+    if not cli.wait_for_service(timeout_sec=10.0):
+        log('dispatcher not running (ros2 launch fms_bringup dispatcher.launch.py)')
+        return 1
+    sent, next_t, t_end = 0, time.time(), None
+    while rclpy.ok():
+        rclpy.spin_once(node, timeout_sec=0.1)
+        if sent < a.count and time.time() >= next_t:
+            kind = rng.choice(kinds)
+            while True:
+                p, q = rng.sample(tags, 2)
+                if math.dist(nodes[p], nodes[q]) > a.min_dist:
+                    break
+            t = Task(type=Task.DELIVERY if kind == 'delivery' else Task.PATROL, tags=[p, q],
+                     wait_s=a.wait, loops=a.loops if kind == 'patrol' else 1)
+            fut = cli.call_async(SubmitTask.Request(task=t))
+            rclpy.spin_until_future_complete(node, fut, timeout_sec=5.0)
+            r = fut.result()
+            desc = f'{kind} {p} -> {q}' + (f' x{a.loops}' if kind == 'patrol' and a.loops > 1 else '')
+            if r and r.accepted:
+                mine[r.task_id] = {'desc': desc, 'robot': '', 'status': 'QUEUED', 'detail': ''}
+                log(f'{r.task_id}: sent {desc} ({math.dist(nodes[p], nodes[q]):.1f} m apart)')
+            else:
+                log(f'not accepted: {desc}')
+            sent += 1
+            next_t = time.time() + a.interval
+            if sent == a.count:
+                t_end = time.time() + a.timeout
+        done = sent == a.count and all(t['status'] in ('COMPLETED', 'FAILED') for t in mine.values())
+        if done or (t_end and time.time() > t_end):
+            break
+
+    log('summary:')
+    errs = []
+    for tid, t in mine.items():
+        m = re.search(r'took ([\d.]+) s \(predicted ([\d.]+) s\)', t['detail'])
+        extra = ''
+        if m:
+            act, pred = float(m.group(1)), float(m.group(2))
+            errs.append(act / pred if pred > 0 else float('nan'))
+            extra = f'actual {act:.0f} s, predicted {pred:.0f} s'
+        print(f'  {tid:8s} {t["desc"]:28s} {t["robot"] or "-":6s} {t["status"]:10s} {extra}')
+    ok = sum(1 for t in mine.values() if t['status'] == 'COMPLETED')
+    print(f'  completed {ok}/{len(mine)}' + (f', actual/predicted time mean {sum(errs) / len(errs):.2f}' if errs else ''))
+    node.destroy_node()
+    rclpy.try_shutdown()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

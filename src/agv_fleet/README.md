@@ -11,7 +11,7 @@ src/
 ├── agv_rviz_tools/            RViz plugin: the per-robot goal buttons ("agv3 goal")
 └── agv_fleet/                 THIS package: the fleet
     ├── config/
-    │   ├── fleet.yaml               world, tag map, camera rate, list of robots
+    │   ├── fleet.yaml               world, tag map, sensor settings, jack on/off, list of robots
     │   └── charging_stations.yaml   5 stations: pose, owner robot, dock tag
     ├── robots/
     │   ├── agv1/  agv1.urdf.xacro  agv1.urdf  robot.yaml  nav_params.yaml  agv1.launch.py
@@ -51,11 +51,23 @@ The **navigation programs are shared** (package `agv_tag_nav`): every robot runs
 The stations stand in a row along the east wall, 2 m apart (the original Fuel model, copied). Each dock tag is 0.7 m in front of its station, on a short lane from a "dock spine" (a vertical lane at x = 13) that is joined to the rest of the tag graph, so every robot can be sent home like to any other tag.
 The number is drawn as a white seven-segment digit on the top cover (real geometry, so it shows in Gazebo and RViz).
 
+## Jack (`jack: true` in `config/fleet.yaml`)
+Every robot is a jacking AGV: a lift plate (0.40 x 0.36 m) on the top cover, stroke 60 mm in 3 s.
+```bash
+ros2 topic pub --once /agv3/jack/cmd std_msgs/msg/Float64 "{data: 0.06}"     # up; 0.0 = down (send 0 .. 0.06 only)
+ros2 topic echo --once /agv3/joint_states                                    # lift_joint = height [m]
+```
+The fleet manager uses it in deliveries (up at the pickup tag, down at the dropoff tag). With the jack the lidar sits in
+the nose of the chassis and sees 183 deg forward (nothing beside or behind the robot), the number is on the plate and
+the e-stop button in front of it. `jack: false` + `make_fleet.py` gives the robots without jack and with the 360 deg
+lidar on top again. Details and measurements: top-level README, section 4.1.
+
 ## Topics and frames (per robot, e.g. agv3)
 | | |
 |---|---|
 | drive | `/agv3/cmd_vel` (from the safety stop) ← `/agv3/cmd_vel_nav` (from the navigator) |
 | sensors | `/agv3/scan`, `/agv3/odom`, `/agv3/camera/image_raw` (+`camera_info`), `/agv3/camera_down/image_raw` (+`camera_info`), `/agv3/joint_states` |
+| jack | `/agv3/jack/cmd` (std_msgs/Float64, lift height 0 .. 0.06 m); height = `lift_joint` in `/agv3/joint_states` |
 | navigation | goal `/agv3/agv/goal_node` (Int32 tag id, −1 cancels), status `/agv3/agv/status`, route `/agv3/agv/route_viz`, obstacle `/agv3/agv/obstacle` |
 | model | `/agv3/robot_description` |
 | TF | `map → agv3/odom → agv3/base_footprint → agv3/base_link → agv3/camera_*`, `agv3/lidar_1`; tag detections `agv3/det_down_N`, `agv3/det_front_N` |

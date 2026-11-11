@@ -44,5 +44,4 @@ ros2 topic pub --once /agv/goal_node std_msgs/msg/Int32 "{data: 253}"      # or 
 ```bash
 ros2 launch agv_fleet fleet.launch.py count:=3 rviz:=false   # fewer robots, no RViz
 ros2 launch agv_tag_nav agv01_mapping.launch.py              # map a world with SLAM
-ros2 launch agv_v1_description sim_ign.launch.py             # Version 1 (old small room); see old_agv/README.md
 ```

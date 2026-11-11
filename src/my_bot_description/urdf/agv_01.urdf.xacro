@@ -21,7 +21,11 @@
          number     digit 0-9 drawn in white on the top cover (seven-segment, real geometry: visible in Gazebo and RViz)
          cam_hz     camera frame rate; lidar_hz lidar rate; front_px / down_px camera image sizes;
                     lidar_samples / lidar_range lidar resolution and range
-                    (lower them when many robots share one simulator: every sensor image is one more render pass) ===== -->
+                    (lower them when many robots share one simulator: every sensor image is one more render pass)
+         jack       true: jacking AGV. A lift plate (0.40 x 0.36 m, stroke 60 mm in 3 s) on the top cover, moved by the
+                    prismatic lift_joint; command topic /agv3/jack/cmd (lift height in m, 0 .. 0.06). The plate covers the
+                    top, so the lidar moves to the nose (front of the chassis, below the plate, 183 deg forward view),
+                    the number moves onto the plate and the e-stop button to the front edge of the cover. ===== -->
   <xacro:arg name="ns" default=""/>
   <xacro:arg name="body_rgba" default="0.09 0.11 0.14 1"/>
   <xacro:arg name="number" default=""/>
@@ -35,6 +39,8 @@
   <xacro:property name="tp" value="${'/' + ns if ns else ''}"/>      <!-- topic prefix:  '' or '/agv3' -->
   <xacro:property name="fp" value="${ns + '/' if ns else ''}"/>      <!-- frame prefix:  '' or 'agv3/' -->
   <xacro:property name="number" value="$(arg number)"/>
+  <xacro:arg name="jack" default="false"/>
+  <xacro:property name="jack" value="${'$(arg jack)'.lower() == 'true'}"/>
 
   <material name="aluminium"><color rgba="0.68 0.72 0.76 1"/></material>
   <material name="dark_panel"><color rgba="$(arg body_rgba)"/></material>
@@ -44,6 +50,7 @@
   <material name="blue"><color rgba="0.0 0.65 1.0 1"/></material>
   <material name="red"><color rgba="0.9 0.03 0.04 1"/></material>
   <material name="sensor"><color rgba="0.18 0.22 0.26 1"/></material>
+  <material name="jack_plate"><color rgba="0.20 0.22 0.25 1"/></material>   <!-- dark anti-slip mat: the white number stays readable -->
 
   <!-- ===== key numbers ===== -->
   <xacro:property name="wheel_r" value="0.10"/>
@@ -53,6 +60,16 @@
   <xacro:property name="plate_t" value="0.035"/>     <!-- underside of the plate = 0.0875 m above floor -->
   <xacro:property name="cam_down_z" value="0.070"/>  <!-- down camera lens height above floor -->
   <xacro:property name="lidar_z" value="0.291"/>     <!-- scan plane: above the e-stop button (top 0.275) -->
+  <!-- jack (only with jack:=true). Lowered, the plate lies 2 mm above the top cover (cover top = 0.251 m) -->
+  <xacro:property name="cover_top" value="0.251"/>
+  <xacro:property name="jack_l" value="0.40"/> <xacro:property name="jack_w" value="0.36"/> <xacro:property name="jack_t" value="0.012"/>
+  <xacro:property name="jack_z" value="${cover_top + 0.002 + jack_t/2}"/>   <!-- plate centre, lowered: 0.259 (top 0.265) -->
+  <xacro:property name="jack_stroke" value="0.06"/>
+  <xacro:property name="jack_speed" value="0.02"/>   <!-- [m/s] -> 3 s for the full stroke -->
+  <!-- lidar with a jack: in the nose, scan plane inside the height of the side panels (0.108 .. 0.222), so robots see each
+       other's bodies. Its view must end before the robot's own front panel: +-1.60 rad (panel corner is at 1.66 rad). -->
+  <xacro:property name="nose_lidar_x" value="0.30"/> <xacro:property name="nose_lidar_z" value="0.21"/>
+  <xacro:property name="lidar_half_fov" value="${1.60 if jack else 3.14159}"/>
 
   <!-- box part whose mass sits at its geometry; jxyz = joint origin, vz = geometry height in the link -->
   <xacro:macro name="box_part" params="name jxyz vz sx sy sz mass mat col:=true">
@@ -104,7 +121,8 @@
     <inertial><origin xyz="0 0 0.012"/><mass value="0.06"/><inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/></inertial>
     <visual><origin xyz="0 0 0.012"/><geometry><cylinder radius="0.022" length="0.024"/></geometry><material name="red"/></visual>
   </link>
-  <joint name="emergency_stop_joint" type="fixed"><parent link="base_link"/><child link="emergency_stop_link"/><origin xyz="0.20 0.14 0.251"/></joint>
+  <!-- with a jack the button stands on the cover strip in front of the lift plate (plate edge x = 0.20) -->
+  <joint name="emergency_stop_joint" type="fixed"><parent link="base_link"/><child link="emergency_stop_link"/><origin xyz="${0.245 if jack else 0.20} 0.14 ${cover_top}"/></joint>
 
   <!-- ===== drive wheels: spin axis = y, so iyy is the large inertia ===== -->
   <xacro:macro name="drive_wheel" params="side y">
@@ -154,16 +172,66 @@
   <!-- down: under the plate centre (= axle centre, so it stays over a tag while turning in place), looking straight down -->
   <xacro:camera name="camera_down" xyz="0 0 ${cam_down_z}" rpy="0 ${pi/2} 0"/>
 
+  <!-- lidar: on the top cover centre (360 deg). With a jack: a small scanner half sunk into the nose (see nose_lidar_x) -->
   <link name="lidar_1">
     <inertial><mass value="0.35"/><inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/></inertial>
-    <visual><origin xyz="0 0 -0.012"/><geometry><cylinder radius="0.055" length="0.056"/></geometry><material name="sensor"/></visual>
-    <visual><origin xyz="0 0 0.018"/><geometry><cylinder radius="0.047" length="0.006"/></geometry><material name="blue"/></visual>
+    <xacro:unless value="${jack}">
+      <visual><origin xyz="0 0 -0.012"/><geometry><cylinder radius="0.055" length="0.056"/></geometry><material name="sensor"/></visual>
+      <visual><origin xyz="0 0 0.018"/><geometry><cylinder radius="0.047" length="0.006"/></geometry><material name="blue"/></visual>
+    </xacro:unless>
+    <xacro:if value="${jack}">
+      <visual><geometry><cylinder radius="0.030" length="0.030"/></geometry><material name="sensor"/></visual>
+      <visual><origin xyz="0 0 0.017"/><geometry><cylinder radius="0.026" length="0.004"/></geometry><material name="blue"/></visual>
+    </xacro:if>
   </link>
-  <joint name="lidar_joint" type="fixed"><parent link="base_link"/><child link="lidar_1"/><origin xyz="0 0 ${lidar_z}"/></joint>
+  <joint name="lidar_joint" type="fixed"><parent link="base_link"/><child link="lidar_1"/>
+    <origin xyz="${'%s 0 %s' % (nose_lidar_x, nose_lidar_z) if jack else '0 0 %s' % lidar_z}"/></joint>
+
+  <!-- ===== jack: lift plate on a centre column (screw jack) + four guide rods. Column and rods are part of the moving
+       link and reach down into the body, so they show only in the gap when the plate is up. ===== -->
+  <xacro:if value="${jack}">
+    <link name="jack_base">      <!-- motor + gearbox inside the body; visible part: the collar the column comes out of -->
+      <inertial><origin xyz="0 0 0.20"/><mass value="1.0"/><inertia ixx="0.003" ixy="0" ixz="0" iyy="0.003" iyz="0" izz="0.005"/></inertial>
+      <visual><origin xyz="0 0 ${cover_top + 0.0008}"/><geometry><cylinder radius="0.11" length="0.0016"/></geometry><material name="aluminium"/></visual>
+    </link>
+    <joint name="jack_base_joint" type="fixed"><parent link="base_link"/><child link="jack_base"/><origin xyz="0 0 0"/></joint>
+
+    <xacro:property name="jack_m" value="1.5"/>
+    <xacro:property name="rod_len" value="${jack_stroke + 0.02}"/>           <!-- 2 cm stay inside the cover at full stroke -->
+    <xacro:property name="rod_z" value="${jack_z - jack_t/2 - rod_len/2}"/>
+    <xacro:macro name="jack_rod" params="x y r mat">
+      <visual><origin xyz="${x} ${y} ${rod_z}"/><geometry><cylinder radius="${r}" length="${rod_len}"/></geometry><material name="${mat}"/></visual>
+    </xacro:macro>
+    <link name="lift_plate">
+      <inertial>
+        <origin xyz="0 0 ${jack_z}"/><mass value="${jack_m}"/>
+        <inertia ixx="${jack_m*(jack_w*jack_w+jack_t*jack_t)/12}" ixy="0" ixz="0" iyy="${jack_m*(jack_l*jack_l+jack_t*jack_t)/12}" iyz="0" izz="${jack_m*(jack_l*jack_l+jack_w*jack_w)/12}"/>
+      </inertial>
+      <visual><origin xyz="0 0 ${jack_z}"/><geometry><box size="${jack_l} ${jack_w} ${jack_t}"/></geometry><material name="jack_plate"/></visual>
+      <xacro:jack_rod x="0" y="0" r="0.09" mat="aluminium"/>
+      <xacro:jack_rod x="${jack_l/2 - 0.04}"  y="${jack_w/2 - 0.04}"  r="0.010" mat="aluminium"/>
+      <xacro:jack_rod x="${jack_l/2 - 0.04}"  y="${-jack_w/2 + 0.04}" r="0.010" mat="aluminium"/>
+      <xacro:jack_rod x="${-jack_l/2 + 0.04}" y="${jack_w/2 - 0.04}"  r="0.010" mat="aluminium"/>
+      <xacro:jack_rod x="${-jack_l/2 + 0.04}" y="${-jack_w/2 + 0.04}" r="0.010" mat="aluminium"/>
+      <collision><origin xyz="0 0 ${jack_z}"/><geometry><box size="${jack_l} ${jack_w} ${jack_t}"/></geometry></collision>
+    </link>
+    <!-- joint position = lift height [m], working range 0 .. jack_stroke.
+         The physics engine (DART) switches a velocity drive OFF while its joint is past a position or velocity limit,
+         and under gravity a plate lying on its lower stop never gets back inside. So the limits are kept away from
+         normal operation: end stops 10 mm outside the working range, a velocity limit far above the drive speed
+         (the speed is set by the controller plugin below) and a drive force that no load in the simulation
+         reaches (5000 N). -->
+    <joint name="lift_joint" type="prismatic">
+      <parent link="base_link"/><child link="lift_plate"/><origin xyz="0 0 0"/><axis xyz="0 0 1"/>
+      <limit lower="-0.01" upper="${jack_stroke + 0.01}" effort="5000" velocity="1.0"/>
+    </joint>
+  </xacro:if>
 
   <!-- ===== robot number on the top cover: seven-segment digit, white, 18 x 10 cm, upright when the robot points "up" ===== -->
   <xacro:property name="segs" value="${'abcdef bc abged abgcd fgbc afgcd afgedc abc abcdefg abcdfg'.split()[int(str(number)[:1])] if str(number)[:1].isdigit() else ''}"/>
-  <xacro:property name="dg_x" value="-0.16"/>   <!-- digit centre (rear part of the cover; the lidar is at the centre) -->
+  <!-- digit centre: rear part of the cover (the lidar is at the centre). With a jack: centre of the lift plate, and the
+       digit is fixed to the plate, 14 mm higher (plate top), so it goes up and down with it -->
+  <xacro:property name="dg_x" value="${0.0 if jack else -0.16}"/>
   <xacro:property name="dg_h" value="0.18"/> <xacro:property name="dg_w" value="0.10"/> <xacro:property name="dg_t" value="0.024"/>
   <xacro:macro name="seg" params="s u v horiz">     <!-- u = right, v = up in the digit; robot: up = +x, right = -y -->
     <xacro:if value="${s in segs}">
@@ -182,7 +250,8 @@
       <xacro:seg s="f" u="${-dg_w/2}" v="${dg_h/4}" horiz="0"/>
       <xacro:seg s="e" u="${-dg_w/2}" v="${-dg_h/4}" horiz="0"/>
     </link>
-    <joint name="number_plate_joint" type="fixed"><parent link="base_link"/><child link="number_plate"/><origin xyz="0 0 0"/></joint>
+    <joint name="number_plate_joint" type="fixed"><parent link="${'lift_plate' if jack else 'base_link'}"/><child link="number_plate"/>
+      <origin xyz="0 0 ${jack_z + jack_t/2 - cover_top if jack else 0}"/></joint>
   </xacro:if>
 
   <!-- ===== Gazebo ===== -->
@@ -209,6 +278,19 @@
     <plugin filename="libignition-gazebo-joint-state-publisher-system.so" name="ignition::gazebo::systems::JointStatePublisher">
       <topic>${tp}/joint_states</topic>
     </plugin>
+    <!-- jack drive: goes to the commanded height [m] at jack_speed and holds it (velocity mode = stiff like a screw jack,
+         no PID to tune, a load does not make it sag). Before the first command it holds 0 (down).
+         Send 0 .. 0.06 only: the plugin does not limit the command; a negative one parks the plate on its lower end stop
+         and it stays there (see lift_joint) until the robot is spawned again. -->
+    <xacro:if value="${jack}">
+      <plugin filename="libignition-gazebo-joint-position-controller-system.so" name="ignition::gazebo::systems::JointPositionController">
+        <joint_name>lift_joint</joint_name>
+        <topic>${tp}/jack/cmd</topic>
+        <use_velocity_commands>true</use_velocity_commands>
+        <cmd_max>${jack_speed}</cmd_max>
+        <cmd_min>${-jack_speed}</cmd_min>
+      </plugin>
+    </xacro:if>
   </gazebo>
 
   <gazebo reference="caster_front_left"><mu1>0.001</mu1><mu2>0.001</mu2></gazebo>
@@ -225,7 +307,8 @@
       <update_rate>$(arg lidar_hz)</update_rate>
       <ignition_frame_id>${fp}lidar_1</ignition_frame_id>
       <ray>
-        <scan><horizontal><samples>$(arg lidar_samples)</samples><resolution>1</resolution><min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal></scan>
+        <!-- lidar_samples = points per full turn: a narrower view keeps the same angle between points -->
+        <scan><horizontal><samples>${int(round($(arg lidar_samples) * lidar_half_fov / 3.14159))}</samples><resolution>1</resolution><min_angle>${-lidar_half_fov}</min_angle><max_angle>${lidar_half_fov}</max_angle></horizontal></scan>
         <range><min>0.15</min><max>$(arg lidar_range)</max><resolution>0.01</resolution></range>
       </ray>
       <always_on>1</always_on>
