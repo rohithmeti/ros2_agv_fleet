@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.8)
+project(fms_bringup)
+find_package(ament_cmake REQUIRED)
+install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/fms_task scripts/fms_status DESTINATION lib/${PROJECT_NAME})
+ament_package()

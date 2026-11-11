@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>fms_battery</name>
+  <version>0.5.0</version>
+  <description>agv_fms core: battery and power-consumption models (motion and devices) used to predict state of charge. Derived from Open-RMF rmf_battery 0.5.0 (Apache-2.0, Open Source Robotics Foundation); renamed and adapted for the AGV fleet manager - see ../NOTICE.md</description>
+  <maintainer email="rohithmeti03@gmail.com">rohith</maintainer>
+  <author>Yadunund</author>
+  <license>Apache License 2.0</license>
+
+  <buildtool_depend>cmake</buildtool_depend>
+  <buildtool_depend>eigen3_cmake_module</buildtool_depend>
+
+  <build_depend>eigen</build_depend>
+  <build_depend>fms_utils</build_depend>
+  <build_export_depend>fms_utils</build_export_depend>
+
+  <depend>fms_traffic</depend>
+
+  <export>
+    <build_type>cmake</build_type>
+  </export>
+</package>

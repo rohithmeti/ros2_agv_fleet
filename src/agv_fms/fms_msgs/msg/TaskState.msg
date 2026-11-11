@@ -1,0 +1,11 @@
+uint8 QUEUED=0
+uint8 BIDDING=1
+uint8 ASSIGNED=2
+uint8 ACTIVE=3
+uint8 COMPLETED=4
+uint8 FAILED=5
+uint8 CANCELLED=6
+string task_id
+string robot
+uint8 status
+string detail

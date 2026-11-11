@@ -1,0 +1,20 @@
+# agv5: identity and start pose. Its first tag is its dock tag 305, in front of charging_station_5.
+name: agv5
+number: 5
+colour: orange
+rgba: 0.96 0.55 0.05 1
+charging_station: charging_station_5
+dock_tag: 305
+start:
+  tag: 305
+  x: 14.0
+  y: -12.6
+  yaw: 0.0
+topics:
+  goal: /agv5/agv/goal_node
+  status: /agv5/agv/status
+  cmd_vel: /agv5/cmd_vel
+frames:
+  base: agv5/base_footprint
+  odom: agv5/odom
+  map: map

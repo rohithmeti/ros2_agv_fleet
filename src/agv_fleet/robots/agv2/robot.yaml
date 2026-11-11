@@ -1,0 +1,20 @@
+# agv2: identity and start pose. Its first tag is its dock tag 302, in front of charging_station_2.
+name: agv2
+number: 2
+colour: red
+rgba: 0.78 0.12 0.10 1
+charging_station: charging_station_2
+dock_tag: 302
+start:
+  tag: 302
+  x: 14.0
+  y: -8.6
+  yaw: 0.0
+topics:
+  goal: /agv2/agv/goal_node
+  status: /agv2/agv/status
+  cmd_vel: /agv2/cmd_vel
+frames:
+  base: agv2/base_footprint
+  odom: agv2/odom
+  map: map

@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Live view of the fleet: robot table (mode, tag, battery, task, queue) and the latest task events.
+
+  fms_status            (Ctrl-C to quit)      fms_status --once"""
+import sys
+import time
+import rclpy
+from rclpy.qos import QoSProfile, ReliabilityPolicy
+from fms_msgs.msg import RobotState, TaskState
+
+STATUS = ['QUEUED', 'BIDDING', 'ASSIGNED', 'ACTIVE', 'COMPLETED', 'FAILED', 'CANCELLED']
+
+
+def main():
+    once = '--once' in sys.argv
+    rclpy.init()
+    node = rclpy.create_node('fms_status')
+    robots, events = {}, []
+    node.create_subscription(RobotState, '/fms/robot_state', lambda m: robots.__setitem__(m.name, m), 10)
+    node.create_subscription(TaskState, '/fms/task_state',
+                             lambda m: events.append(f'{m.task_id:10s} {m.robot or "-":6s} {STATUS[m.status]:9s} {m.detail}'),
+                             QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE))
+    try:
+        while rclpy.ok():
+            t0 = time.time()
+            while time.time() - t0 < (2.0 if once else 1.0):
+                rclpy.spin_once(node, timeout_sec=0.1)
+            if not once:
+                print('\033[2J\033[H', end='')
+            print(f'{"robot":6s} {"mode":9s} {"tag":>4s} {"goal":>4s} {"battery":>7s}  {"task":12s} queue')
+            for n in sorted(robots):
+                r = robots[n]
+                print(f'{n:6s} {r.mode:9s} {r.tag:4d} {r.goal_tag:4d} {100 * r.battery_soc:6.1f}%  {r.active_task or "-":12s} {" ".join(r.queue)}')
+            print('\nlatest task events:')
+            for e in events[-12:]:
+                print('  ' + e)
+            if once:
+                break
+    except KeyboardInterrupt:
+        pass
+    node.destroy_node()
+    rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

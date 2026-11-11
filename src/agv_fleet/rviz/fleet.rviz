@@ -1,0 +1,274 @@
+Panels:
+- Class: rviz_common/Displays
+  Name: Displays
+Visualization Manager:
+  Class: ''
+  Displays:
+  - Class: rviz_default_plugins/Grid
+    Name: Grid
+    Enabled: true
+    Cell Size: 1
+    Plane Cell Count: 60
+    Reference Frame: map
+    Alpha: 0.3
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Tag graph
+    Enabled: true
+    Namespaces: {}
+    Topic:
+      Value: /agv/graph
+      Depth: 1
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+  - Class: rviz_default_plugins/RobotModel
+    Name: agv1 robot
+    Enabled: true
+    Description Source: Topic
+    Description Topic:
+      Value: /agv1/robot_description
+      Depth: 1
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+    TF Prefix: agv1
+    Visual Enabled: true
+    Collision Enabled: false
+    Alpha: 1
+  - Class: rviz_default_plugins/MarkerArray
+    Name: agv1 route
+    Enabled: true
+    Namespaces: {}
+    Topic:
+      Value: /agv1/agv/route_viz
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+  - Class: rviz_default_plugins/LaserScan
+    Name: agv1 lidar
+    Enabled: false
+    Topic:
+      Value: /agv1/scan
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+    Size (m): 0.04
+    Style: Flat Squares
+    Color Transformer: FlatColor
+    Color: 24; 24; 24
+  - Class: rviz_default_plugins/RobotModel
+    Name: agv2 robot
+    Enabled: true
+    Description Source: Topic
+    Description Topic:
+      Value: /agv2/robot_description
+      Depth: 1
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+    TF Prefix: agv2
+    Visual Enabled: true
+    Collision Enabled: false
+    Alpha: 1
+  - Class: rviz_default_plugins/MarkerArray
+    Name: agv2 route
+    Enabled: true
+    Namespaces: {}
+    Topic:
+      Value: /agv2/agv/route_viz
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+  - Class: rviz_default_plugins/LaserScan
+    Name: agv2 lidar
+    Enabled: false
+    Topic:
+      Value: /agv2/scan
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+    Size (m): 0.04
+    Style: Flat Squares
+    Color Transformer: FlatColor
+    Color: 200; 30; 25
+  - Class: rviz_default_plugins/RobotModel
+    Name: agv3 robot
+    Enabled: true
+    Description Source: Topic
+    Description Topic:
+      Value: /agv3/robot_description
+      Depth: 1
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+    TF Prefix: agv3
+    Visual Enabled: true
+    Collision Enabled: false
+    Alpha: 1
+  - Class: rviz_default_plugins/MarkerArray
+    Name: agv3 route
+    Enabled: true
+    Namespaces: {}
+    Topic:
+      Value: /agv3/agv/route_viz
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+  - Class: rviz_default_plugins/LaserScan
+    Name: agv3 lidar
+    Enabled: false
+    Topic:
+      Value: /agv3/scan
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+    Size (m): 0.04
+    Style: Flat Squares
+    Color Transformer: FlatColor
+    Color: 25; 80; 210
+  - Class: rviz_default_plugins/RobotModel
+    Name: agv4 robot
+    Enabled: true
+    Description Source: Topic
+    Description Topic:
+      Value: /agv4/robot_description
+      Depth: 1
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+    TF Prefix: agv4
+    Visual Enabled: true
+    Collision Enabled: false
+    Alpha: 1
+  - Class: rviz_default_plugins/MarkerArray
+    Name: agv4 route
+    Enabled: true
+    Namespaces: {}
+    Topic:
+      Value: /agv4/agv/route_viz
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+  - Class: rviz_default_plugins/LaserScan
+    Name: agv4 lidar
+    Enabled: false
+    Topic:
+      Value: /agv4/scan
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+    Size (m): 0.04
+    Style: Flat Squares
+    Color Transformer: FlatColor
+    Color: 25; 150; 55
+  - Class: rviz_default_plugins/RobotModel
+    Name: agv5 robot
+    Enabled: true
+    Description Source: Topic
+    Description Topic:
+      Value: /agv5/robot_description
+      Depth: 1
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+    TF Prefix: agv5
+    Visual Enabled: true
+    Collision Enabled: false
+    Alpha: 1
+  - Class: rviz_default_plugins/MarkerArray
+    Name: agv5 route
+    Enabled: true
+    Namespaces: {}
+    Topic:
+      Value: /agv5/agv/route_viz
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+  - Class: rviz_default_plugins/LaserScan
+    Name: agv5 lidar
+    Enabled: false
+    Topic:
+      Value: /agv5/scan
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+    Size (m): 0.04
+    Style: Flat Squares
+    Color Transformer: FlatColor
+    Color: 245; 140; 15
+  - Class: rviz_default_plugins/TF
+    Name: TF
+    Enabled: false
+    Show Names: false
+    Marker Scale: 0.4
+  Enabled: true
+  Name: root
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: map
+    Frame Rate: 30
+  Tools:
+  - Class: rviz_default_plugins/Interact
+  - Class: rviz_default_plugins/MoveCamera
+  - Class: agv_rviz_tools/RobotGoal
+    Name: agv1 goal
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /agv1/goal_pose
+  - Class: agv_rviz_tools/RobotGoal
+    Name: agv2 goal
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /agv2/goal_pose
+  - Class: agv_rviz_tools/RobotGoal
+    Name: agv3 goal
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /agv3/goal_pose
+  - Class: agv_rviz_tools/RobotGoal
+    Name: agv4 goal
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /agv4/goal_pose
+  - Class: agv_rviz_tools/RobotGoal
+    Name: agv5 goal
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /agv5/goal_pose
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 18
+      Target Frame: <Fixed Frame>
+      X: 0
+      Y: 0
+      Angle: 0
+Window Geometry:
+  Height: 1000
+  Width: 1500

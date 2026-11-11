@@ -1,0 +1,16 @@
+@PACKAGE_INIT@
+
+get_filename_component(fms_task_CMAKE_DIR "${CMAKE_CURRENT_LIST_FILE}" PATH)
+
+include(CMakeFindDependencyMacro)
+
+find_dependency(fms_utils)
+find_dependency(fms_traffic)
+find_dependency(fms_battery)
+find_dependency(Threads)
+
+if(NOT TARGET fms_task::fms_task)
+    include("${fms_task_CMAKE_DIR}/fms_task-targets.cmake")
+endif()
+
+check_required_components(fms_task)

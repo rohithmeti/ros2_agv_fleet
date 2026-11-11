@@ -1,0 +1,11 @@
+@PACKAGE_INIT@
+
+get_filename_component(fms_utils_CMAKE_DIR "${CMAKE_CURRENT_LIST_FILE}" PATH)
+
+include(CMakeFindDependencyMacro)
+
+if(NOT TARGET fms_utils::fms_utils)
+  include("${fms_utils_CMAKE_DIR}/fms_utils-targets.cmake")
+endif()
+
+check_required_components(fms_utils)

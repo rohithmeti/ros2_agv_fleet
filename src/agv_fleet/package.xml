@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>agv_fleet</name>
+  <version>0.1.0</version>
+  <description>The AGV fleet: one folder per robot (its URDF, identity, navigation parameters, launch file), fleet launch files, charging stations</description>
+  <maintainer email="rohithmeti03@gmail.com">rohith</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>my_bot_description</exec_depend>
+  <exec_depend>agv_tag_nav</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>ros_gz_sim</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>agv_rviz_tools</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

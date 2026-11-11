@@ -1,0 +1,13 @@
+# The fleet. Each name has its own folder robots/<name>/ (URDF, identity, navigation parameters, launch file).
+# After changing this list (or the charging stations), regenerate the robot folders:  python3 scripts/make_fleet.py
+world: warehouse_ortho.sdf                 # in my_bot_description/worlds
+tag_map: tag_map_warehouse_ortho.yaml      # in agv_tag_nav/config (shared by the whole fleet: one map frame)
+# Sensors of every robot. Gazebo renders each camera image and each lidar scan one after another inside the simulation
+# loop, so with 5 robots these set how close to real time the simulation runs (see README: measured).
+cam_hz: 10                                 # both cameras [Hz]
+lidar_hz: 5                                # lidar [Hz] (the safety stop needs a scan at least every 0.5 s)
+front_px: 480                              # front camera image size [px] (single robot: 800)
+down_px: 320                               # down camera image size [px]  (single robot: 640; a tag fills it at 6 cm)
+lidar_samples: 360                         # lidar points per turn (1 deg; single robot: 720)
+lidar_range: 5.0                           # lidar range [m] (single robot: 12; the safety stop looks 3 m ahead)
+robots: [agv1, agv2, agv3, agv4, agv5]

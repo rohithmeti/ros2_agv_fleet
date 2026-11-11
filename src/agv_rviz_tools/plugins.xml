@@ -1,0 +1,5 @@
+<library path="agv_rviz_tools">
+  <class name="agv_rviz_tools/RobotGoal" type="agv_rviz_tools::RobotGoalTool" base_class_type="rviz_common::Tool">
+    <description>2D Goal Pose for one robot: the button is named after its topic (/agv3/goal_pose -> "agv3 goal").</description>
+  </class>
+</library>

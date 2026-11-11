@@ -1,0 +1,20 @@
+# agv3: identity and start pose. Its first tag is its dock tag 303, in front of charging_station_3.
+name: agv3
+number: 3
+colour: blue
+rgba: 0.10 0.32 0.82 1
+charging_station: charging_station_3
+dock_tag: 303
+start:
+  tag: 303
+  x: 14.0
+  y: -6.6
+  yaw: 0.0
+topics:
+  goal: /agv3/agv/goal_node
+  status: /agv3/agv/status
+  cmd_vel: /agv3/cmd_vel
+frames:
+  base: agv3/base_footprint
+  odom: agv3/odom
+  map: map

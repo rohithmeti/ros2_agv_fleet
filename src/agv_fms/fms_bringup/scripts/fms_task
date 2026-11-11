@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Submit a task to the agv_fms dispatcher.
+
+  fms_task delivery PICKUP DROPOFF [--wait 5] [--robot agv3] [--high]
+  fms_task patrol A B [--loops 2]
+  fms_task goto TAG
+  fms_task charge --robot agv2
+Places are AprilTag ids. Without --robot the fleet bids for it."""
+import argparse
+import sys
+import rclpy
+from fms_msgs.msg import Task
+from fms_msgs.srv import SubmitTask
+
+TYPES = {'delivery': (Task.DELIVERY, 2), 'patrol': (Task.PATROL, 2), 'goto': (Task.GOTO, 1), 'charge': (Task.CHARGE, 0)}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('type', choices=TYPES)
+    ap.add_argument('tags', type=int, nargs='*')
+    ap.add_argument('--wait', type=float, default=5.0, help='seconds at pickup and dropoff (delivery)')
+    ap.add_argument('--loops', type=int, default=1, help='patrol: a->b->a ... this many times')
+    ap.add_argument('--robot', default='', help='only this robot may take it')
+    ap.add_argument('--high', action='store_true', help='high priority')
+    ap.add_argument('--id', default='', help='task id (default: task_<n>)')
+    a = ap.parse_args(rclpy.utilities.remove_ros_args(sys.argv)[1:])
+    kind, n = TYPES[a.type]
+    if len(a.tags) != n:
+        ap.error(f'{a.type} needs {n} tag(s)')
+    if a.type == 'charge' and not a.robot:
+        ap.error('charge needs --robot')
+    t = Task(id=a.id, type=kind, tags=a.tags, loops=a.loops, wait_s=a.wait, priority=1 if a.high else 0, robot=a.robot)
+    rclpy.init()
+    node = rclpy.create_node('fms_task')
+    cli = node.create_client(SubmitTask, '/fms/submit_task')
+    if not cli.wait_for_service(timeout_sec=5.0):
+        print('dispatcher not running (ros2 launch fms_bringup fms.launch.py)')
+        return 1
+    fut = cli.call_async(SubmitTask.Request(task=t))
+    rclpy.spin_until_future_complete(node, fut, timeout_sec=5.0)
+    r = fut.result()
+    print(f'{r.task_id}: {"accepted" if r.accepted else "rejected"} - {r.message}' if r else 'no answer')
+    node.destroy_node()
+    rclpy.shutdown()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

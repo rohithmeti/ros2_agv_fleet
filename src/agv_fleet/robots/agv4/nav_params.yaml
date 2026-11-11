@@ -1,0 +1,28 @@
+# Navigation stack of agv4 (namespace /agv4). The node programs are shared by all robots (package agv_tag_nav);
+# these parameters make them agv4's: its frames, its footprint. The tag map comes from config/fleet.yaml.
+/agv4/tag_detector:
+  ros__parameters:
+    use_sim_time: true
+    frame_prefix: agv4/
+    tag_size: 0.2
+/agv4/tag_localizer:
+  ros__parameters:
+    use_sim_time: true
+    frame_prefix: agv4/
+    base_frame: agv4/base_footprint
+    odom_frame: agv4/odom
+    map_frame: map
+/agv4/tag_navigator:
+  ros__parameters:
+    use_sim_time: true
+    frame_prefix: agv4/
+    base_frame: agv4/base_footprint
+    map_frame: map
+    v_max: 0.6
+    w_max: 1.0
+/agv4/safety_stop:
+  ros__parameters:
+    use_sim_time: true
+    base_frame: agv4/base_footprint
+    footprint_length: 0.6
+    footprint_width: 0.515

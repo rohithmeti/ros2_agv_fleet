@@ -1,0 +1,20 @@
+# agv1: identity and start pose. Its first tag is its dock tag 301, in front of charging_station.
+name: agv1
+number: 1
+colour: black
+rgba: 0.09 0.11 0.14 1
+charging_station: charging_station
+dock_tag: 301
+start:
+  tag: 301
+  x: 14.0
+  y: -10.6
+  yaw: 0.0
+topics:
+  goal: /agv1/agv/goal_node
+  status: /agv1/agv/status
+  cmd_vel: /agv1/cmd_vel
+frames:
+  base: agv1/base_footprint
+  odom: agv1/odom
+  map: map

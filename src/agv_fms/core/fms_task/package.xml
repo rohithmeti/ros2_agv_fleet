@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format2.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>fms_task</name>
+  <version>2.10.0</version>
+  <description>agv_fms core: task model (delivery, patrol loop, charging), robot state, cost estimate, task planner / allocator. Derived from Open-RMF rmf_task 2.10.0 (Apache-2.0, Open Source Robotics Foundation); renamed and adapted for the AGV fleet manager - see ../NOTICE.md</description>
+  <maintainer email="rohithmeti03@gmail.com">rohith</maintainer>
+  <license>Apache License 2.0</license>
+  <author>Aaron</author>
+  <author>Yadunund</author>
+
+  <buildtool_depend>cmake</buildtool_depend>
+
+  <depend>fms_battery</depend>
+  <depend>fms_utils</depend>
+  <depend>nlohmann-json-dev</depend>
+
+  <depend>eigen</depend>
+
+  <export>
+    <build_type>cmake</build_type>
+  </export>
+</package>

@@ -1,0 +1,18 @@
+@PACKAGE_INIT@
+
+get_filename_component(fms_battery_CMAKE_DIR "${CMAKE_CURRENT_LIST_FILE}" PATH)
+
+include(CMakeFindDependencyMacro)
+
+find_dependency(fms_utils)
+find_dependency(fms_traffic)
+find_dependency(eigen3_cmake_module)
+find_dependency(Eigen3)
+
+if(NOT TARGET fms_battery::fms_battery)
+    include("${fms_battery_CMAKE_DIR}/fms_battery-targets.cmake")
+endif()
+
+list(APPEND fms_traffic_INCLUDE_DIRS ${Eigen3_INCLUDE_DIRS})
+
+check_required_components(fms_battery)
