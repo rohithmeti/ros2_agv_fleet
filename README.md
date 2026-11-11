@@ -1,6 +1,6 @@
 # ros2_agv_fleet - AprilTag AGVs, a 5-AGV warehouse fleet and a fleet manager (ROS 2 Humble + Gazebo Fortress)
 
-https://github.com/user-attachments/assets/3f8efdcd-5bfa-43c6-ae8e-518ae40a1e5e
+
 
 This workspace contains three layers, each built on the one below:
 
