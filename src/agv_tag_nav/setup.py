@@ -11,6 +11,7 @@ setup(
         (os.path.join('share', pkg, 'launch'), glob('launch/*.py')),
         (os.path.join('share', pkg, 'config'), glob('config/*.yaml')),
         (os.path.join('share', pkg, 'rviz'), glob('rviz/*.rviz')),
+        (os.path.join('share', pkg, 'maps'), glob('maps/*.yaml') + glob('maps/*.pgm')),
     ],
     install_requires=['setuptools'], zip_safe=True,
     entry_points={'console_scripts': [

@@ -25,9 +25,11 @@ struct TagGraph
   int tag(std::size_t wp) const {return wp_to_tag.at(wp);}
   int nearest_tag(double x, double y) const;
   double distance(int tag_a, int tag_b) const;
-  // shortest path (tag ids, from .. to) over the lanes, never through `avoid` tags (except from / to);
-  // empty if there is none
-  std::vector<int> shortest_path(int from, int to, const std::set<int> & avoid = {}) const;
+  // shortest path (tag ids, from .. to) over the lanes, never through `avoid` tags (except from / to) and never along a
+  // `blocked` lane (tag pair, either direction); `extra` adds a cost [m] for entering a tag (e.g. other robots' reserved
+  // paths, so routes spread over parallel aisles). Empty if there is none
+  std::vector<int> shortest_path(int from, int to, const std::set<int> & avoid = {},
+    const std::set<std::pair<int, int>> & blocked = {}, const std::map<int, double> & extra = {}) const;
 };
 
 // map_name: the floor name used inside the graph (one floor here)

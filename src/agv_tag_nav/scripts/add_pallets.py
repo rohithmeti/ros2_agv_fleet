@@ -37,6 +37,7 @@ FRAME_Z = PAD_Z + 0.002             # underside of the frame = top of the pad pl
 DECK_Z = FRAME_Z + TUBE             # the pallet stands on this
 TAG_SIZE, TAG_Z = 0.10, 0.095       # leg tag: black square, centre height
 FIRST_TAG_ID = 401
+LAST_TAG_ID = 499      # tag_detector sizes ids 401-499 as leg tags (0.10 m); the pallet zones' floor tags start at 501
 LANE_CLEAR = 0.45                   # a leg must be this far from the centre-line of any lane that passes by [m]
 COL = {'wood': (0.78, 0.62, 0.40), 'block': (0.66, 0.52, 0.33), 'frame': (0.06, 0.25, 0.58), 'steel': (0.56, 0.58, 0.61),
        'foot': (0.05, 0.05, 0.055), 'guide': (0.95, 0.72, 0.05), 'white': (0.93, 0.93, 0.93)}
@@ -172,6 +173,7 @@ def main():
         gap, lane = min((seg_dist(p, (N[u]['x'], N[u]['y']), (N[v]['x'], N[v]['y'])), (u, v)) for p in leg_points(x, y, yaw) for u, v in passing)
         if gap < LANE_CLEAR: sys.exit(f'pallet over tag {tag}: a leg is {gap:.2f} m from lane {lane} (< {LANE_CLEAR}) - nothing written')
         left, right = FIRST_TAG_ID + 2 * (k - 1), FIRST_TAG_ID + 2 * (k - 1) + 1
+        if right > LAST_TAG_ID: sys.exit(f'too many pallets: leg tags must stay in {FIRST_TAG_ID}-{LAST_TAG_ID} (501+ are floor tags)')
         ids += [left, right]
         items[name] = {'tag': tag, 'x': x, 'y': y, 'yaw': round(yaw, 4), 'leg_tags': [left, right]}
         if drop is not None: items[name]['drop'] = int(drop)

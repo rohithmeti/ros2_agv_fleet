@@ -7,7 +7,7 @@
 //  * EXECUTION: runs the queue step by step: GOTO tag (agv/goal_node -> agv_tag_nav), WAIT, CHARGE (until the battery
 //               simulator / real battery reports the recharge level), and on a robot with a jack (parameter `jack`)
 //               LIFT at the pickup tag / LOWER at the dropoff tag of a delivery (jack/cmd, checked on joint_states).
-//  * STATE    : /fms/robot_state (1 Hz) and /fms/task_state on every change.
+//  * STATE    : /fms/robot_state (4 Hz) and /fms/task_state on every change.
 // In : agv/status (agv_tag_nav JSON), battery_state (sensor_msgs/BatteryState), /fms/bid_notice, /fms/task_assignment,
 //      joint_states (sensor_msgs/JointState: lift_joint = jack height, only with a jack)
 // Out: agv/goal_node, /fms/bid_proposal, /fms/robot_state, /fms/task_state, jack/cmd (std_msgs/Float64: height in m)
@@ -16,6 +16,18 @@
 //               (agv/route_cmd, extended while driving), reports every tag reached (/fms/traffic/checkpoint) and, at the
 //               goal, keeps holding that one tag. Waiting too long (a parked robot, a gridlock) -> re-route around the
 //               tags other robots stand on. Without a scheduler it falls back to a plain goal (agv/goal_node).
+//  * FOLLOWING: the scheduler's core (Open-RMF blockade) lets a robot follow another one up to the tag that one stands on;
+//               the adapter sends its navigator only up to the last granted tag >= follow_gap from any robot on its path
+//               ahead, so robots keep a planned gap instead of being stopped by their lidar.
+//  * FOOTPRINT: carrying a pallet (0.82 m) the robot reserves with traffic_radius_loaded instead of traffic_radius and
+//               tells its safety stop (agv/carrying: wider corridor, own legs masked, slower turns); a carried pallet keeps
+//               away from standing ones (no_go). Routes avoid tags other robots have reserved where a similar way exists
+//               (congestion_cost per tag).
+//  * OBSTACLES: stopped by its lidar for obstacle_reroute_after s (not by a fleet robot), the obstacle's map position
+//               (pose + heading x agv/obstacle_distance) gives the tag or lane it is on: blocked for obstacle_block_time s,
+//               shared on /fms/blocked with every adapter, and the robot re-plans from its last tag around it.
+//               A carried pallet that slipped (agv/pallet_slip) is put down where the robot is and the task fails.
+//               A robot stuck longer than stuck_release_after keeps only the lane it is on, so others get past.
 #include <algorithm>
 #include <deque>
 #include <set>
@@ -107,6 +119,13 @@ public:
     reroute_after_ = declare_parameter<double>("reroute_after", 12.0);  // [s] waiting for the same tag this long -> re-route
     lookahead_ = declare_parameter<int>("traffic_lookahead", 4);        // ask for this many tags ahead (smooth driving)
     pallet_keep_out_ = declare_parameter<double>("pallet_keep_out", 1.3); // [m] carrying: stay this far from standing pallets
+    traffic_radius_loaded_ = declare_parameter<double>("traffic_radius_loaded", 0.60);  // [m] with a pallet (0.82 m, sweeps 0.58)
+    follow_gap_ = declare_parameter<double>("follow_gap", 1.6);          // [m] centre to centre behind a robot on my path
+    congestion_cost_ = declare_parameter<double>("congestion_cost", 0.8);  // [m] per tag another robot has reserved
+    obstacle_after_ = declare_parameter<double>("obstacle_reroute_after", 4.0);   // [s] stopped by an obstacle -> re-route
+    obstacle_ttl_ = declare_parameter<double>("obstacle_block_time", 60.0);       // [s] a reported obstacle blocks this long
+    stuck_release_after_ = declare_parameter<double>("stuck_release_after", 20.0); // [s] stuck: keep only my lane
+    body_front_ = declare_parameter<double>("body_front", 0.30);         // [m] nose ahead of the robot centre
 
     g_ = fms_common::load_tag_graph(map_file);
     if (!g_.robot_dock.count(name_)) {
@@ -121,8 +140,33 @@ public:
     cp_pub_ = create_publisher<TrafficCheckpoint>("/fms/traffic/checkpoint", rclcpp::QoS(50).reliable());
     subs_.push_back(create_subscription<fms_msgs::msg::TrafficAssignment>("/fms/traffic/assignment", rclcpp::QoS(10).reliable(),
       [this](fms_msgs::msg::TrafficAssignment::ConstSharedPtr m) {on_traffic(*m);}));
-    subs_.push_back(create_subscription<fms_msgs::msg::RobotState>("/fms/robot_state", 10,
-      [this](fms_msgs::msg::RobotState::ConstSharedPtr m) {if (m->name != name_) {others_[m->name] = m->tag;}}));
+    subs_.push_back(create_subscription<fms_msgs::msg::RobotState>("/fms/robot_state", 20,
+      [this](fms_msgs::msg::RobotState::ConstSharedPtr m) {
+        if (m->name != name_) {others_[m->name] = Other{m->x, m->y, m->tag, now().seconds(), m->mode};}
+      }));
+    // other robots' reserved paths: tags on them cost congestion_cost (routes spread over parallel aisles)
+    subs_.push_back(create_subscription<fms_msgs::msg::TrafficReservation>("/fms/traffic/reservation", rclcpp::QoS(50).reliable(),
+      [this](fms_msgs::msg::TrafficReservation::ConstSharedPtr m) {
+        if (m->robot == name_) {return;}
+        if (m->tags.size() > 1) {others_paths_[m->robot] = m->tags;} else {others_paths_.erase(m->robot);}
+      }));
+    // obstacles reported by any adapter: {"robot": r, "tags": [t]} (a tag) or [a, b] (a lane), "ttl": s
+    blocked_pub_ = create_publisher<std_msgs::msg::String>("/fms/blocked", rclcpp::QoS(20).reliable());
+    subs_.push_back(create_subscription<std_msgs::msg::String>("/fms/blocked", rclcpp::QoS(20).reliable(),
+      [this](std_msgs::msg::String::ConstSharedPtr m) {
+        try {
+          const auto j = nlohmann::json::parse(m->data);
+          const auto tags = j.at("tags").get<std::vector<int>>();
+          const double until = now().seconds() + j.value("ttl", obstacle_ttl_);
+          if (tags.size() == 1) {blocked_tags_[tags[0]] = until;}
+          if (tags.size() == 2) {blocked_lanes_[{std::min(tags[0], tags[1]), std::max(tags[0], tags[1])}] = until;}
+        } catch (const std::exception &) {}
+      }));
+    carrying_pub_ = create_publisher<std_msgs::msg::Bool>("agv/carrying", 10);
+    subs_.push_back(create_subscription<std_msgs::msg::Bool>("agv/pallet_slip", 10,
+      [this](std_msgs::msg::Bool::ConstSharedPtr m) {if (m->data) {slip_t_ = now().seconds();}}));
+    subs_.push_back(create_subscription<std_msgs::msg::Float64>("agv/obstacle_distance", 10,
+      [this](std_msgs::msg::Float64::ConstSharedPtr m) {obs_d_ = m->data; obs_t_ = now().seconds();}));
     bid_pub_ = create_publisher<fms_msgs::msg::BidProposal>("/fms/bid_proposal", 10);
     state_pub_ = create_publisher<fms_msgs::msg::RobotState>("/fms/robot_state", 10);
     task_pub_ = create_publisher<TaskState>("/fms/task_state", rclcpp::QoS(50).reliable());
@@ -136,7 +180,7 @@ public:
           if (j.value("cam", "") != "front") {return;}
           for (const auto & t : j["tags"]) {
             const int id = t.value("id", -1);
-            if (id >= pallet_tag_min_id_) {leg_seen_[id] = now();}
+            if (id >= pallet_tag_min_id_ && id <= pallet_tag_max_id_) {leg_seen_[id] = now();}   // 501+: zone floor tags
           }
         } catch (const std::exception &) {}
       }));
@@ -161,7 +205,7 @@ public:
       [this](fms_msgs::msg::TaskAssignment::ConstSharedPtr m) {on_assignment(*m);}));
 
     timers_.push_back(create_wall_timer(std::chrono::milliseconds(200), [this] {execute();}));
-    timers_.push_back(create_wall_timer(std::chrono::seconds(1), [this] {publish_state();}));
+    timers_.push_back(create_wall_timer(std::chrono::milliseconds(250), [this] {publish_state();}));   // others keep their gap by it
     RCLCPP_INFO(get_logger(), "%s: %zu tags, %zu lanes (both directions), charger tag %d, battery %.2f Ah @ %.0f V, %s",
       name_.c_str(), g_.graph.num_waypoints(), g_.graph.num_lanes(), charger_tag_, p_.capacity_ah, p_.voltage,
       jack_ ? "jack" : "no jack");
@@ -388,6 +432,7 @@ private:
     std::size_t k = 0;
     bool goal_sent = false;
     rclcpp::Time step_start;
+    std::string abort{};       // set: the remaining steps were replaced (e.g. put a slipped pallet down) and the task fails
   };
 
   std::vector<Step> steps_for(const Job & j) const
@@ -428,6 +473,9 @@ private:
       u.data = pallet_tags_.count(tag_now_) && std::hypot(c.x() - x_, c.y() - y_) < 0.10;
       under_pallet_pub_->publish(u);
     }
+    std_msgs::msg::Bool cm;                            // the safety stop's footprint: robot or robot + pallet
+    cm.data = jack_ && carrying_;
+    carrying_pub_->publish(cm);
     if (!active_) {
       if (traffic_on() && tag_now_ >= 0 && (tr_.path.empty() || tr_.path.size() == 1)) {
         hold(tag_now_);                               // parked: others must not drive over this tag
@@ -440,10 +488,16 @@ private:
         return;
       }
       active_ = Active{j, steps_for(j), 0, false, now()};
-      queue_.pop_front();
-      report(j.task.id, TaskState::ACTIVE, "started");
+      queue_.pop_front();                              // j refers to the popped element: use active_ from here
+      report(active_->job.task.id, TaskState::ACTIVE, "started");
     }
     auto & a = *active_;
+    if (a.k >= a.steps.size() && !a.abort.empty()) {
+      report(a.job.task.id, TaskState::FAILED, a.abort);
+      RCLCPP_ERROR(get_logger(), "task %s failed: %s", a.job.task.id.c_str(), a.abort.c_str());
+      active_.reset();
+      return;
+    }
     if (a.k >= a.steps.size()) {
       char d[200];
       const double t = now().seconds();
@@ -550,7 +604,8 @@ private:
     m.robot = name_;
     m.reservation_id = tr_.rid;
     m.tags = path;
-    m.radius = traffic_radius_;
+    tr_.radius = jack_ && carrying_ ? traffic_radius_loaded_ : traffic_radius_;
+    m.radius = tr_.radius;
     res_pub_->publish(m);
     checkpoint(0, TrafficCheckpoint::REACHED);
     if (want_to_go) {
@@ -586,26 +641,186 @@ private:
   // stand on one tag: nobody else may drive over it
   void hold(int tag)
   {
-    if (tr_.path.size() != 1 || tr_.path[0] != tag) {
+    const double r = jack_ && carrying_ ? traffic_radius_loaded_ : traffic_radius_;
+    if (tr_.path.size() != 1 || tr_.path[0] != tag || tr_.radius != r) {
       reserve({tag}, false);
     }
+  }
+
+  // ------------------------------------------------------------------ planning (graph + what is in the way)
+  // shortest path from -> target: never through `avoid`, around tags / lanes reported blocked (obstacles), and with a
+  // cost on tags other robots have reserved (spread over parallel aisles). A path through reported obstacles is still
+  // taken when there is no other (the obstacle may be gone; the robot then stops and reports again)
+  std::vector<int> plan(int from, int target, std::set<int> avoid)
+  {
+    const double t = now().seconds();
+    std::set<int> av = avoid;
+    for (const auto & [tag, until] : blocked_tags_) {if (until > t && tag != target && tag != from) {av.insert(tag);}}
+    std::set<std::pair<int, int>> lanes;
+    for (const auto & [e, until] : blocked_lanes_) {if (until > t) {lanes.insert(e);}}
+    std::map<int, double> extra;
+    for (const auto & [r, p] : others_paths_) {for (int tag : p) {extra[tag] += congestion_cost_;}}
+    auto path = g_.shortest_path(from, target, av, lanes, extra);
+    if (path.empty()) {
+      path = g_.shortest_path(from, target, avoid, {}, extra);
+    }
+    return path;
+  }
+
+  // does the rest of my reserved path (after the tag reached) use a tag / lane reported blocked since it was planned?
+  bool path_blocked() const
+  {
+    const double t = now().seconds();
+    for (std::size_t i = tr_.reached + 1; i < tr_.path.size(); ++i) {
+      const int a = tr_.path[i - 1], b = tr_.path[i];
+      auto bt = blocked_tags_.find(b);
+      if (bt != blocked_tags_.end() && bt->second > t && i + 1 < tr_.path.size()) {return true;}
+      auto bl = blocked_lanes_.find({std::min(a, b), std::max(a, b)});
+      if (bl != blocked_lanes_.end() && bl->second > t) {return true;}
+    }
+    return false;
+  }
+
+  static double seg_dist(const Eigen::Vector2d & p, const Eigen::Vector2d & a, const Eigen::Vector2d & b)
+  {
+    const Eigen::Vector2d ab = b - a;
+    const double l2 = ab.squaredNorm();
+    const double t = l2 < 1e-12 ? 0.0 : std::clamp((p - a).dot(ab) / l2, 0.0, 1.0);
+    return (p - (a + t * ab)).norm();
+  }
+
+  static std::size_t index_of(const std::string & n)
+  {
+    std::size_t k = 0;
+    for (char c : n) {if (std::isdigit(static_cast<unsigned char>(c))) {k = k * 10 + (c - '0');}}
+    return k;
+  }
+
+  // the furthest granted path index this robot may drive to now: the last tag >= follow_gap from every robot that is on
+  // its path ahead (within 0.5 m of the lanes from here to the granted end). A DRIVING robot near one of my next tags but
+  // not on my lanes (turning off, crossing) counts only if its number is lower (it goes first) - two robots never wait for
+  // each other - and only up to the tag before it. Robots standing off my lanes (parked at a dock next to the spine,
+  // charging) never count: the scheduler keeps tags that robots stand on. Head-on traffic is the scheduler's job.
+  std::size_t gap_limit() const
+  {
+    std::size_t end = tr_.granted;
+    if (tr_.path.size() < 2) {return end;}
+    const double t = now().seconds();
+    for (const auto & [n, o] : others_) {
+      if (t - o.t > 2.0) {continue;}
+      const Eigen::Vector2d p(o.x, o.y);
+      std::size_t hit = 0;
+      Eigen::Vector2d a(x_, y_);
+      for (std::size_t i = tr_.reached + 1; i <= tr_.granted && i < tr_.path.size(); ++i) {
+        const Eigen::Vector2d b = g_.xy[g_.wp(tr_.path[i])];
+        if (seg_dist(p, a, b) < 0.5) {hit = i; break;}
+        a = b;
+      }
+      if (hit) {                                       // on my lanes: stay follow_gap behind it
+        std::size_t j = hit - 1;
+        while (j > tr_.reached && (g_.xy[g_.wp(tr_.path[j])] - p).norm() < follow_gap_) {--j;}
+        end = std::min(end, j);
+        continue;
+      }
+      if (o.mode != "MOVING" || index_of(n) >= robot_index()) {continue;}
+      for (std::size_t i = tr_.reached + 1; i <= tr_.granted && i < tr_.path.size(); ++i) {
+        if ((g_.xy[g_.wp(tr_.path[i])] - p).norm() < 0.9) {end = std::min(end, i - 1); break;}
+      }
+    }
+    return end;
+  }
+
+  // send the navigator the route up to what is granted and keeps the gap (extend, or shorten while driving)
+  void send_route()
+  {
+    if (tr_.stand || tr_.path.size() < 2) {
+      return;
+    }
+    const std::size_t end = std::min(tr_.granted, gap_limit());
+    tr_.limit = end;
+    std::size_t e = tr_.sent;
+    if (end > tr_.sent && end > tr_.reached) {
+      e = end;
+    } else if (end < tr_.sent) {
+      e = std::max(end, tr_.reached + 1);              // the tag it is driving to stays in the route
+    }
+    if (e == tr_.sent || e <= tr_.reached || e >= tr_.path.size()) {
+      return;
+    }
+    std_msgs::msg::Int32MultiArray cmd;
+    cmd.data.assign(tr_.path.begin() + tr_.reached, tr_.path.begin() + e + 1);
+    route_pub_->publish(cmd);
+    if (e < tr_.sent) {
+      RCLCPP_INFO(get_logger(), "keeping %.1f m behind the robot ahead: route shortened to tag %d", follow_gap_, tr_.path[e]);
+    }
+    tr_.sent = e;
+    tr_.since = now();
+  }
+
+  // keep only the lane the robot is on (stuck, slipped pallet): the scheduler frees the rest for the others; no driving
+  void stand_here()
+  {
+    std::vector<int> keep{tag_now_};
+    if (tr_.path.size() >= 2 && tr_.reached + 1 < tr_.path.size()) {keep = {tr_.path[tr_.reached], tr_.path[tr_.reached + 1]};}
+    reserve(keep, keep.size() > 1);
+    tr_.stand = true;
+  }
+
+  // the obstacle the lidar stopped for, on the map: -> {tag} or {a, b} (lane) of the graph, or {} if it is a fleet robot
+  std::vector<int> locate_obstacle(int target) const
+  {
+    const Eigen::Vector2d me(x_, y_), dir(std::cos(yaw_), std::sin(yaw_));
+    const Eigen::Vector2d p = me + (body_front_ + std::max(0.0, obs_d_)) * dir;
+    const double t = now().seconds();
+    for (const auto & [n, o] : others_) {
+      if (t - o.t < 2.0 && (Eigen::Vector2d(o.x, o.y) - p).norm() < 0.9) {return {};}
+    }
+    for (std::size_t i = tr_.reached + 1; i < tr_.path.size(); ++i) {   // on / near a tag of my path ahead
+      const int tag = tr_.path[i];
+      if (tag != target && (g_.xy[g_.wp(tag)] - p).norm() < 0.6) {return {tag};}
+    }
+    for (std::size_t i = tr_.reached; i + 1 < tr_.path.size(); ++i) {   // on a lane of my path
+      const int a = tr_.path[i], b = tr_.path[i + 1];
+      if (seg_dist(p, g_.xy[g_.wp(a)], g_.xy[g_.wp(b)]) < 0.5) {return {a, b};}
+    }
+    if (tr_.reached + 1 < tr_.path.size()) {return {tr_.path[tr_.reached], tr_.path[tr_.reached + 1]};}
+    return {};
   }
 
   // one GOTO under traffic control; false = no path (task failed)
   bool goto_traffic(Active & a, int target, bool & done)
   {
+    const double t = now().seconds();
     if (!a.goal_sent) {                                // plan and reserve the path
       tr_.reroutes = 0;
-      auto path = g_.shortest_path(tag_now_, target, no_go(target));
+      auto path = plan(tag_now_, target, no_go(target));
       if (path.empty()) {
-        fail_active("no path from tag " + std::to_string(tag_now_) + " to " + std::to_string(target));
+        fail_active("no path from tag " + std::to_string(tag_now_) + " to " + std::to_string(target) +
+          (jack_ && carrying_ ? " for a robot carrying a pallet (standing pallets in the way)" : ""));
         return false;
       }
       reserve(path, true);
       a.goal_sent = true;
       a.step_start = now();
       mode_ = "MOVING";
-      RCLCPP_INFO(get_logger(), "%s: reserved path to %d (%zu tags)", a.job.task.id.c_str(), target, path.size());
+      blocked_since_ = -1.0;
+      RCLCPP_INFO(get_logger(), "%s: reserved path to %d (%zu tags%s)", a.job.task.id.c_str(), target, path.size(),
+        jack_ && carrying_ ? ", carrying: loaded footprint" : "");
+      return true;
+    }
+    // the pallet on the plate slipped (the safety stop sees its legs where they should not be): put it down right here
+    if (jack_ && carrying_ && t - slip_t_ < 1.5) {
+      std_msgs::msg::Int32 g;
+      g.data = -1;
+      goal_pub_->publish(g);
+      stand_here();
+      char d[200];
+      std::snprintf(d, sizeof(d), "the carried pallet slipped on the lift plate near tag %d: put down there, task stopped", tag_now_);
+      a.steps.erase(a.steps.begin() + static_cast<long>(a.k), a.steps.end());
+      a.steps.push_back({Step::LOWER});
+      a.abort = d;
+      a.step_start = now();
+      RCLCPP_ERROR(get_logger(), "%s", d);
       return true;
     }
     const auto & xy = g_.xy[g_.wp(target)];
@@ -615,6 +830,11 @@ private:
       hold(target);
       return true;
     }
+    // reserved only a piece of the way (it was stuck and gave the rest back) and that piece is driven: plan the rest
+    if (!tr_.stand && (tr_.path.empty() || tr_.path.back() != target) && tr_.reached + 1 >= tr_.path.size()) {
+      a.goal_sent = false;
+      return true;
+    }
     // the navigator forgot the route (restarted) or the robot is not where the reservation says: plan again from here
     const bool off_path = std::find(tr_.path.begin(), tr_.path.end(), tag_now_) == tr_.path.end();
     if ((nav_state_ == "IDLE" || off_path) && tr_.granted > tr_.reached && (now() - tr_.since).seconds() > 5.0) {
@@ -622,28 +842,67 @@ private:
       a.goal_sent = false;
       return true;
     }
-    // a pallet was put down on the way (or the robot picked one up) after this path was planned: plan around it now
+    // a pallet was put down on the way (or the robot picked one up), or an obstacle was reported on my path since it was
+    // planned: plan around it now
     {
       const auto avoid = no_go(target);
-      for (std::size_t i = tr_.reached + 1; i + 1 < tr_.path.size(); ++i) {
-        if (avoid.count(tr_.path[i])) {
-          auto path = g_.shortest_path(tr_.path[tr_.reached], target, avoid);
-          if (!path.empty()) {
-            RCLCPP_WARN(get_logger(), "a pallet now stands near tag %d on my path: re-planning (%zu tags)", tr_.path[i], path.size());
-            reserve(path, true);
-          }
+      bool replan = path_blocked();
+      for (std::size_t i = tr_.reached + 1; !replan && i + 1 < tr_.path.size(); ++i) {replan = avoid.count(tr_.path[i]) > 0;}
+      if (replan && t - last_replan_t_ > 3.0) {
+        last_replan_t_ = t;
+        auto path = plan(tr_.path[tr_.reached], target, avoid);
+        if (!path.empty() && path != std::vector<int>(tr_.path.begin() + tr_.reached, tr_.path.end())) {
+          RCLCPP_WARN(get_logger(), "a pallet or a reported obstacle is now on my path: re-planning (%zu tags)", path.size());
+          reserve(path, true);
           return true;
         }
       }
     }
-    const bool waiting = tr_.granted <= tr_.reached && tr_.reached + 1 < tr_.path.size();
+    send_route();                                      // grants and the gap behind robots ahead change all the time
+    // stopped by the lidar: where is the obstacle? Not a fleet robot -> block its tag / lane and drive around it
+    if (nav_state_ == "BLOCKED") {
+      if (blocked_since_ < 0) {blocked_since_ = t;}
+      const double stuck = t - blocked_since_;
+      if (stuck > obstacle_after_ && t - obs_t_ < 1.0 && obs_d_ >= 0.0 && t - last_obstacle_t_ > obstacle_after_) {
+        last_obstacle_t_ = t;
+        const auto where = locate_obstacle(target);
+        if (!where.empty()) {
+          std_msgs::msg::String msg;
+          msg.data = nlohmann::json({{"robot", name_}, {"tags", where}, {"ttl", obstacle_ttl_},
+            {"x", x_ + (body_front_ + obs_d_) * std::cos(yaw_)}, {"y", y_ + (body_front_ + obs_d_) * std::sin(yaw_)}}).dump();
+          blocked_pub_->publish(msg);
+          const double until = t + obstacle_ttl_;
+          if (where.size() == 1) {blocked_tags_[where[0]] = until;} else {blocked_lanes_[{std::min(where[0], where[1]), std::max(where[0], where[1])}] = until;}
+          const int from = tr_.path[tr_.reached];
+          auto path = plan(from, target, no_go(target));
+          const bool same = path == std::vector<int>(tr_.path.begin() + tr_.reached, tr_.path.end());
+          if (!path.empty() && !same) {
+            RCLCPP_WARN(get_logger(), "obstacle %.2f m ahead on %s %s: blocked for %.0f s, re-routing from tag %d (%zu tags)",
+              obs_d_, where.size() == 1 ? "tag" : "lane", where.size() == 1 ? std::to_string(where[0]).c_str() :
+              (std::to_string(where[0]) + "-" + std::to_string(where[1])).c_str(), obstacle_ttl_, from, path.size());
+            reserve(path, true);
+            blocked_since_ = -1.0;
+            return true;
+          }
+          RCLCPP_WARN(get_logger(), "obstacle %.2f m ahead: no other way to tag %d, waiting", obs_d_, target);
+        }
+      }
+      if (stuck > stuck_release_after_ && !tr_.stand) {
+        RCLCPP_WARN(get_logger(), "stuck for %.0f s at tag %d: keeping only my lane, the others may pass", stuck, tag_now_);
+        stand_here();
+        tr_.stand = false;                             // still wants to go on: the route is sent again when it can
+      }
+    } else {
+      blocked_since_ = -1.0;
+    }
+    const bool waiting = tr_.limit <= tr_.reached && tr_.reached + 1 < tr_.path.size();
     mode_ = waiting ? "WAIT_TRAFFIC" : nav_state_ == "BLOCKED" ? "BLOCKED" : nav_state_ == "LOST" ? "LOST" : "MOVING";
     // waiting for the same tag too long: re-route around the tags other robots stand on (and the one we wait for)
     if (waiting && (now() - tr_.since).seconds() > reroute_after_ + 3.0 * robot_index() && tr_.reroutes < 3) {
       std::set<int> avoid = no_go(target);
       avoid.insert(tr_.path[tr_.reached + 1]);
-      for (const auto & [n, t] : others_) {if (t >= 0) {avoid.insert(t);}}
-      auto path = g_.shortest_path(tr_.path[tr_.reached], target, avoid);
+      for (const auto & [n, o] : others_) {if (o.tag >= 0) {avoid.insert(o.tag);}}
+      auto path = plan(tr_.path[tr_.reached], target, avoid);
       tr_.reroutes++;
       tr_.since = now();
       if (!path.empty() && path != std::vector<int>(tr_.path.begin() + tr_.reached, tr_.path.end())) {
@@ -676,13 +935,7 @@ private:
       listed = true;
       if (m.reservation_ids[i] != tr_.rid) {continue;}
       tr_.granted = std::min<std::size_t>(m.end[i], tr_.path.size() - 1);
-      if (tr_.granted > tr_.sent && tr_.granted > tr_.reached) {
-        std_msgs::msg::Int32MultiArray cmd;
-        cmd.data.assign(tr_.path.begin() + tr_.reached, tr_.path.begin() + tr_.granted + 1);
-        route_pub_->publish(cmd);
-        tr_.sent = tr_.granted;
-        tr_.since = now();
-      }
+      send_route();
     }
     if (!listed && (now() - last_reannounce_).seconds() > 3.0) {   // the scheduler was restarted: reserve again
       last_reannounce_ = now();
@@ -820,17 +1073,28 @@ private:
     bool asked = false;
     rclcpp::Time since{0, 0, RCL_ROS_TIME};          // last progress or grant
     int reroutes = 0;
+    std::size_t limit = 0;                             // granted, cut back to keep the gap behind a robot ahead
+    bool stand = false;                                // reserved only to stand here (no route to the navigator)
+    double radius = 0.45;
   } tr_;
   // reservation ids must keep increasing even when this adapter restarts (the scheduler ignores older ids),
   // so they start at the wall-clock time in ms
   uint64_t rid_ = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
     std::chrono::system_clock::now().time_since_epoch()).count());
   rclcpp::Time last_reannounce_{0, 0, RCL_ROS_TIME};
-  std::map<std::string, int> others_;                 // other robots -> the tag they are at
+  struct Other {double x = 0, y = 0; int tag = -1; double t = 0; std::string mode;};
+  std::map<std::string, Other> others_;               // other robots: position, nearest tag, when heard (s)
+  std::map<std::string, std::vector<int>> others_paths_;   // other robots' reserved paths
+  std::map<int, double> blocked_tags_;                // obstacle reported on this tag: until (s)
+  std::map<std::pair<int, int>, double> blocked_lanes_;    // ... on this lane (min, max tag): until (s)
+  double traffic_radius_loaded_ = 0.60, follow_gap_ = 1.6, congestion_cost_ = 0.8, obstacle_after_ = 4.0,
+    obstacle_ttl_ = 60.0, stuck_release_after_ = 20.0, body_front_ = 0.30;
+  double slip_t_ = -1e9, obs_d_ = -1.0, obs_t_ = -1e9, blocked_since_ = -1.0, last_obstacle_t_ = -1e9, last_replan_t_ = -1e9;
   std::set<int> pallet_tags_;                         // tags with a standing pallet (from the pallet registry)
   bool carrying_ = false;                             // jack up with a pallet (between LIFT and LOWER)
   std::map<int, rclcpp::Time> leg_seen_;              // pallet leg tag id -> last time the front camera saw it
   int pallet_tag_min_id_ = 401;
+  int pallet_tag_max_id_ = 499;                        // pallet leg tags 401-499 (the zones' floor tags start at 501)
 
   double x_ = 0, y_ = 0, yaw_ = 0, soc_ = 1.0;
   int tag_now_ = -1, nav_goal_ = -1;
@@ -845,7 +1109,8 @@ private:
   rclcpp::Publisher<TrafficCheckpoint>::SharedPtr cp_pub_;
   rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr jack_pub_;
   rclcpp::Publisher<fms_msgs::msg::JackEvent>::SharedPtr jack_event_pub_;
-  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr under_pallet_pub_;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr under_pallet_pub_, carrying_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr blocked_pub_;
   rclcpp::Publisher<fms_msgs::msg::BidProposal>::SharedPtr bid_pub_;
   rclcpp::Publisher<fms_msgs::msg::RobotState>::SharedPtr state_pub_;
   rclcpp::Publisher<TaskState>::SharedPtr task_pub_;

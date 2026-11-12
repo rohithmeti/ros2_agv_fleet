@@ -82,9 +82,17 @@ class Dashboard(Node):
         nodes = {int(k): (float(v['x']), float(v['y'])) for k, v in tag_map['nodes'].items()}
         docks = tag_map.get('docks', {})
         self.service_tags = set(int(i) for i in docks.get('added_ids', []))       # dock + spine tags: not for random tasks
+        # pallet zones (marked places), for the map
+        zones, self.zone_of = {}, {}
+        for zn, z in (tag_map.get('zones') or {}).items():
+            zones[zn] = {'cells': [[int(c), *nodes[int(c)]] for c in z['cells'] if int(c) in nodes], 'square': float(z['square'])}
+            if z.get('border_rect'):                     # taped area of the warehouse floor around the zone
+                zones[zn]['border_rect'] = [float(v) for v in z['border_rect']]
+            self.zone_of.update({int(c): zn for c in z['cells']})
         self.map = {'nodes': {str(k): v for k, v in nodes.items()},
                     'edges': [[int(e['from']), int(e['to'])] for e in tag_map['edges']],
                     'docks': {r: int(d['tag']) for r, d in docks.get('robots', {}).items()},
+                    'zones': zones,
                     'robots': self.robots, 'colours': self.colours}
         self.nodes = nodes
 
@@ -146,7 +154,8 @@ class Dashboard(Node):
         with self.lock:
             self.pallets = [{'name': p.name, 'tag': p.tag, 'carried_by': p.carried_by, 'home': p.home_tag, 'drop': p.default_drop,
                              'task': p.pending_task, 'x': p.x, 'y': p.y, 'legs': list(p.leg_tags), 'seen_by': p.last_seen_by,
-                             'seen_t': p.last_seen.sec + p.last_seen.nanosec * 1e-9, 'seen_xy': [p.seen_x, p.seen_y]}
+                             'seen_t': p.last_seen.sec + p.last_seen.nanosec * 1e-9, 'seen_xy': [p.seen_x, p.seen_y],
+                             'zone': self.zone_of.get(p.tag, ''), 'drop_zone': self.zone_of.get(p.default_drop, '')}
                             for p in m.pallets]
 
     def on_pallet_event(self, m):

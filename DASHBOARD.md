@@ -45,7 +45,7 @@ This takes about 2 minutes. Each part has a light:
 ## 4. Pallet pick and place (Tasks -> Pallets)
 | Column | |
 |---|---|
-| Pallet | pallet_1 .. pallet_6 |
+| Pallet | pallet_1 .. pallet_11 |
 | Where | `tag 271`, or `on agv3` while carried, plus the move task on its way |
 | Home | where it stands when the simulation starts |
 | Move to | target tag - starts as its **default drop place** (`agv_fleet/config/pallets.yaml`). Type a tag, or click in the field and then click a tag on the map |
@@ -58,16 +58,17 @@ This takes about 2 minutes. Each part has a light:
 * A move is checked before it is sent: the pallet must be standing (not carried, no move on its way) and the target tag
   must be free (no pallet, no other move going there). Otherwise the reason is shown under the buttons.
 
-Default places (change them in `src/agv_fleet/config/pallets.yaml`, or just type other tags in the page):
+Default places (change them in `src/agv_fleet/config/pallets.yaml`, or just type other tags in the page). The places are
+marked on the floor (a square of yellow-black tape per place; the drop zones are the warehouse's own taped areas; zones in
+`src/agv_fleet/config/pallet_zones.yaml`):
 
 | Pallet | Home tag | Default drop |
 |---|---|---|
-| pallet_1 | 271 | 191 |
-| pallet_2 | 272 | 193 |
-| pallet_3 | 273 | 195 |
-| pallet_4 | 274 | 197 |
-| pallet_5 | 276 | 199 |
-| pallet_6 | 7 | - (choose) |
+| pallet_1 .. pallet_5 | 271, 272, 273, 274, 276 (top row) | 531, 532, 533, 536, 537 (drop_west) |
+| pallet_6 | 7 (exit corner) | 518 (drop_centre) |
+| pallet_7 .. pallet_11 | 509, 510, 511, 512, 513 (exit corner) | 1, 519, 522, 523, 524 (drop_centre) |
+
+Free places for other moves: drop_east 541, 542, 209, 545, 546, 547 (and 538 in drop_west).
 
 Every pick-up and drop is written to `~/.ros/fms_pallet_log.csv` (time, event, pallet, tag, robot, task, detail) and shown
 under Events.

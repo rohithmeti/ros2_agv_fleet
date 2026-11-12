@@ -13,6 +13,7 @@ src/
     ├── config/
     │   ├── fleet.yaml               world, tag map, sensor settings, jack on/off, list of robots
     │   ├── charging_stations.yaml   5 stations: pose, owner robot, dock tag
+    │   ├── pallet_zones.yaml        the marked pallet places (zones): cells, lane lines, objects to clear
     │   └── pallets.yaml             the pallets: home tag, approach direction, default drop place
     ├── robots/
     │   ├── agv1/  agv1.urdf.xacro  agv1.urdf  robot.yaml  nav_params.yaml  agv1.launch.py
@@ -30,7 +31,7 @@ src/
     ├── rviz/                        fleet.rviz, fleet_showcase.rviz
     └── scripts/
         ├── make_fleet.py            writes robots/<name>/ from config/
-        └── place_pallets.py         puts the pallets of config/pallets.yaml into the world and the tag map
+        └── place_pallets.py         makes the zones (pallet_zones.yaml), checks their clearance, puts the pallets in
 ```
 
 ## One robot's folder (`robots/agv3/`)
@@ -68,9 +69,13 @@ the e-stop button in front of it. `jack: false` + `make_fleet.py` gives the robo
 lidar on top again. Details and measurements: top-level README, section 4.1.
 
 ## Pallets
-Six pallets (an EPAL 6 half pallet, 800 x 600 mm, on a stand with four legs) are defined in **`config/pallets.yaml`**:
-pallet_1..pallet_5 on tags 271, 272, 273, 274, 276 (default drop places 191, 193, 195, 197, 199) and pallet_6 on tag 7. Change that file
-and run `python3 scripts/place_pallets.py` (then rebuild): it writes them into the world and the tag map
+Eleven pallets (an EPAL 6 half pallet, 800 x 600 mm, on a stand with four legs) are defined in **`config/pallets.yaml`**:
+pallet_1..pallet_5 on tags 271, 272, 273, 274, 276 (default drops 531, 532, 533, 536, 537: drop_west) and
+pallet_6..pallet_11 in the exit corner on 7, 509, 510, 511, 512, 513 (default drops 518, 1, 519, 522, 523, 524: drop_centre).
+The marked places (a square of the warehouse's yellow-black tape per place, a tag in each place, one lane in; the drop zones
+lie in the warehouse's own taped areas) are defined in **`config/pallet_zones.yaml`**. Change these files and run
+`python3 scripts/place_pallets.py` (then rebuild): it makes the zones, checks their clearance to every rack, wall and box
+and the whole tag graph against the pallet places (stops on a problem), and writes the pallets into the world and the tag map
 (`pallets:`) with their two leg AprilTags (401...). A robot drives under a pallet from any side (0.74 m free between the
 legs, its safety corridor is 0.615 m), lifts it 35 mm off the floor (`jack/cmd` 0.06), carries it and lowers it; the pallet
 is held by friction only. The fleet manager's pallet registry tracks them (top-level README, section 6.4).

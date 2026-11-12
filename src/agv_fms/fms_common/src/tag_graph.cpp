@@ -1,4 +1,5 @@
 #include "fms_common/tag_graph.hpp"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <queue>
@@ -32,7 +33,8 @@ double TagGraph::distance(int a, int b) const
   return (xy[wp(a)] - xy[wp(b)]).norm();
 }
 
-std::vector<int> TagGraph::shortest_path(int from, int to, const std::set<int> & avoid) const
+std::vector<int> TagGraph::shortest_path(int from, int to, const std::set<int> & avoid,
+  const std::set<std::pair<int, int>> & blocked, const std::map<int, double> & extra) const
 {
   const std::size_t n = xy.size(), s = wp(from), goal = wp(to);
   std::vector<double> d(n, std::numeric_limits<double>::infinity());
@@ -49,7 +51,10 @@ std::vector<int> TagGraph::shortest_path(int from, int to, const std::set<int> &
     for (const auto li : graph.lanes_from(u)) {
       const std::size_t v = graph.get_lane(li).exit().waypoint_index();
       if (v != goal && avoid.count(wp_to_tag[v])) {continue;}
-      const double nc = c + (xy[u] - xy[v]).norm();
+      const int a = wp_to_tag[u], b = wp_to_tag[v];
+      if (blocked.count({std::min(a, b), std::max(a, b)})) {continue;}
+      const auto e = extra.find(b);
+      const double nc = c + (xy[u] - xy[v]).norm() + (e != extra.end() && v != goal ? e->second : 0.0);
       if (nc < d[v]) {d[v] = nc; prev[v] = u; q.push({nc, v});}
     }
   }

@@ -38,7 +38,10 @@ source ~/ros2_agv/install/setup.bash
 ros2 launch agv_fleet fleet_sim.launch.py
 ```
 Gazebo opens the warehouse with **agv1..agv5** on their dock tags 301-305 in front of their charging stations, and
-**pallet_1..pallet_5** on tags 271, 272, 273, 274, 276 (top row, 2 m or more apart) and **pallet_6** on tag 7. The first start takes 1-2 minutes.
+**11 pallets**: pallet_1..pallet_5 on tags 271, 272, 273, 274, 276 (top row, 2 m or more apart) and pallet_6..pallet_11 on the
+marked places of the exit corner (tags 7, 509, 510, 511, 512, 513). The drop places are 3 x 2 grids in the warehouse's
+yellow-black taped areas: drop_west 531-538, drop_east 541-547 (free), drop_centre 518, 1, 519, 522-524. The first start
+takes 1-2 minutes.
 **Check:** `ros2 topic hz /agv1/scan` shows about 5 Hz.
 
 ## 2. Navigation (T2)
@@ -62,14 +65,14 @@ same lane or tag at the same time (one waits, `WAIT_TRAFFIC`, until the other ha
 ros2 launch fms_bringup pallets.launch.py
 ```
 Knows where every pallet is, checks each pick-up against the pallet's AprilTags and logs every move.
-**Check:** `start ... 6 pallets: pallet_1@271, pallet_2@272, ...`. The log file: `~/.ros/fms_pallet_log.csv`.
+**Check:** `start ... 11 pallets: pallet_1@271, pallet_2@272, ...`. The log file: `~/.ros/fms_pallet_log.csv`.
 
 ## 5. Fleet adapters (T5)
 ```bash
 ros2 launch fms_bringup fleet_adapters.launch.py
 ```
 One adapter per AGV (+ its simulated battery): it bids for tasks, keeps the robot's queue and drives it tag by tag.
-**Check:** per robot `agvN: 297 tags, 926 lanes (both directions), charger tag 30N, ... jack`.
+**Check:** per robot `agvN: 316 tags, 956 lanes (both directions), charger tag 30N, ... jack`.
 
 ## 6. Dispatcher (T6)
 ```bash
@@ -80,8 +83,8 @@ ros2 launch fms_bringup dispatcher.launch.py
 ## 7. Tasks (T7)
 Pallet pick and place (the main use):
 ```bash
-ros2 run fms_bringup fms_task pallet pallet_1            # pallet_1 to its default drop place (tag 191)
-ros2 run fms_bringup fms_task pallet pallet_6 58         # pallet_6 to tag 58
+ros2 run fms_bringup fms_task pallet pallet_1            # pallet_1 to its default drop place (tag 531)
+ros2 run fms_bringup fms_task pallet pallet_6 507        # pallet_6 to tag 507 (the free place of the north block)
 ros2 run fms_bringup fms_task_generator --pallets default   # every pallet to its default drop place, one every 20 s
 ros2 run fms_bringup fms_task_generator --pallets home      # ... and all back home
 ```

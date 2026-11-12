@@ -4,7 +4,7 @@
   charging_stations.py --world ../my_bot_description/worlds/warehouse_ortho.sdf [--world ...] --total 5 --pitch 1.2
                        --table ../agv_fleet/config/charging_stations.yaml --fleet ../agv_fleet/config/fleet.yaml
 
-The world already has one station (Fuel model MovAi/Tugbot-charging-station, <name>charging_station</name>, at the east wall).
+The world already has one station (model MovAi/Tugbot-charging-station, in my_bot_description/models, <name>charging_station</name>, at the east wall).
 Stations 2..N are copies of the same model, same height and orientation, along the wall: every --pitch metres
 (--direction +1 = north), or at explicit --offsets (default used for the warehouse: 2 4 6 -2 = 2 m apart, so every
 station sits 0.6 m off the 2 m tag-grid rows and its dock tag never crowds a grid tag).
@@ -15,7 +15,7 @@ docking pose in front of it (robot centre DOCK_GAP metres from the station, faci
 import argparse, math, re, sys
 import yaml
 
-URI = 'https://fuel.ignitionrobotics.org/1.0/MovAi/models/Tugbot-charging-station'
+URI = 'model://tugbot_charging_station'        # MovAi/Tugbot-charging-station from Gazebo Fuel, copied to my_bot_description/models
 BEGIN, END = '<!-- ===== extra charging stations (charging_stations.py) ===== -->', '<!-- ===== end extra charging stations ===== -->'
 DOCK_GAP = 0.70          # station plane -> robot centre: 0.08 half depth + ~0.3 floor contact plate + 0.30 half robot length
 

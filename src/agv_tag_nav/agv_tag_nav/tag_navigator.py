@@ -7,7 +7,11 @@ In : /agv/goal_node (Int32 tag id; -1 = cancel), /agv/route_cmd (Int32MultiArray
 Out: /cmd_vel_nav (-> safety_stop -> /cmd_vel), /agv/status (String), /agv/route (String)
 Per leg: TURN (in place to lane heading) -> DRIVE (carrot on the lane line, cross-track corrected, speed ramps up with
          `accel` and down with `decel` towards the next stop node) -> CENTRE (last ~0.3 m: down camera error to the
-         tag centre) -> node reached, stop."""
+         tag centre) -> node reached, stop.
+Pallet docking: on the last leg of a route into a pallet, the front camera sees the two AprilTags on the pallet's front legs
+(left id odd 401.., right id + 1). Their positions give the pallet's real centre and axis, so the robot drives in along
+the pallet's own centre line (not the floor tag's lane) and stops under the pallet centre - a pallet put down a few cm
+or degrees off its place is still picked up square. Pallet on its floor tag (< 3 cm): the down camera centres as usual."""
 import json
 import math
 import os
@@ -48,6 +52,14 @@ class TagNavigator(Node):
         self.tol_map = p('node_tol_map', 0.03).value                # m, map-pose fallback; must stay below the down camera's capture zone (~6 cm) so it keeps creeping until the tag is seen
         self.turn_tol = p('turn_tol', 0.05).value
         self.prefix = p('frame_prefix', '').value                          # fleet: 'agv3/'
+        # pallet docking on the leg tags (front camera); geometry from the tag map's `pallets:` section
+        self.leg_ids = (p('pallet_tag_min_id', 401).value, p('pallet_tag_max_id', 499).value)
+        self.dock_range = p('dock_range', 1.8).value                    # use leg tags closer than this [m]
+        self.dock_match = p('dock_match', 0.30).value                   # pallet centre must be this close to the goal tag [m]
+        pal = self.g.raw.get('pallets') or {}
+        self.pallet_half = float(pal.get('outer_size', 0.82)) / 2 + 0.0035   # leg tag plane -> pallet centre [m]
+        self.dock = None                                                # {'tid', 'c': (x, y), 'h': yaw, 'n': samples}
+        self.create_subscription(String, 'agv/tag_detections', self.on_detections, 10)
         self.buf = Buffer()
         TransformListener(self.buf, self, spin_thread=True)
         self.cmd = self.create_publisher(Twist, 'cmd_vel_nav', 10)       # safety_stop filters it -> /cmd_vel
@@ -64,6 +76,9 @@ class TagNavigator(Node):
         self.blocked = False
         self.create_subscription(Bool, 'agv/obstacle', lambda m: setattr(self, 'blocked', m.data), 10)
         self.route, self.i, self.state, self.goal = [], 0, 'IDLE', None
+        # a turn the safety stop blocks (an obstacle close to the nose, e.g. before re-routing back): back off slowly
+        self.turn_blocked_t, self.backoff_from = None, None
+        self.backoff_after, self.backoff_max = p('backoff_after', 1.0).value, p('backoff_distance', 0.30).value
         self.create_timer(0.05, self.step)
         self.create_timer(1.0, self.report)
 
@@ -109,7 +124,8 @@ class TagNavigator(Node):
                 path = [start] + path
             else:
                 return self.get_logger().warn(f'route_cmd: route must start at or next to tag {start}, not {path[0]}')
-        self.route, self.i, self.goal, self.state = path, 0, path[-1], 'TURN'
+        self.route, self.i, self.goal, self.state, self.dock = path, 0, path[-1], 'TURN', None
+        self.turn_blocked_t, self.backoff_from = None, None
         self.get_logger().info(f'route (commanded) {path}')
 
     def on_goal(self, m):
@@ -128,8 +144,56 @@ class TagNavigator(Node):
         if path is None:
             self.get_logger().warn(f'no path {start} -> {m.data}')
             return
-        self.route, self.i, self.goal, self.state = path, 0, m.data, 'TURN'
+        self.route, self.i, self.goal, self.state, self.dock = path, 0, m.data, 'TURN', None
         self.get_logger().info(f'route {path} ({length:.2f} m)')
+
+    # ---------- pallet docking on the leg tags ----------
+    def on_detections(self, m):
+        if not self.route or self.i != len(self.route) - 1 or self.state not in ('TURN', 'DRIVE', 'CENTRE'):
+            return
+        try:
+            j = json.loads(m.data)
+        except ValueError:
+            return
+        if j.get('cam') != 'front':
+            return
+        seen = {t['id']: t['range'] for t in j.get('tags', [])}
+        tid = self.route[self.i]
+        tx, ty, _ = self.g.nodes[tid]
+        for left in [i for i in seen if self.leg_ids[0] <= i <= self.leg_ids[1] and i % 2 == 1]:
+            right = left + 1
+            if right not in seen or max(seen[left], seen[right]) > self.dock_range:
+                continue
+            try:
+                L = self.buf.lookup_transform(self.map, f'{self.prefix}det_front_{left}', Time()).transform.translation
+                R = self.buf.lookup_transform(self.map, f'{self.prefix}det_front_{right}', Time()).transform.translation
+            except Exception:
+                continue
+            dx, dy = L.x - R.x, L.y - R.y
+            w = math.hypot(dx, dy)
+            if not 0.6 < w < 0.95:                                    # the two leg tags are 0.78 m apart
+                continue
+            h = math.atan2(-dx, dy)                                   # pallet +x: into the pallet, normal to the tag line
+            cx = (L.x + R.x) / 2 + self.pallet_half * math.cos(h)
+            cy = (L.y + R.y) / 2 + self.pallet_half * math.sin(h)
+            if math.hypot(cx - tx, cy - ty) > self.dock_match:
+                continue                                              # a pallet on another place
+            if self.dock and self.dock['tid'] == tid:                 # smooth over frames
+                k = 0.3
+                c0, h0 = self.dock['c'], self.dock['h']
+                cx, cy = c0[0] + k * (cx - c0[0]), c0[1] + k * (cy - c0[1])
+                h = h0 + k * wrap(h - h0)
+                n = self.dock['n'] + 1
+            else:
+                n = 1
+            self.dock = {'tid': tid, 'c': (cx, cy), 'h': h, 'n': n, 'legs': (left, right)}
+            if n == 1 or n % 20 == 0:
+                self.get_logger().info(f'dock on pallet legs {left}/{right}: centre ({cx:.3f}, {cy:.3f}) '
+                                       f'{math.hypot(cx - tx, cy - ty) * 100:.1f} cm from tag {tid}, axis {math.degrees(h):.1f} deg')
+            return
+
+    def dock_for(self, tid):
+        return self.dock if self.dock and self.dock['tid'] == tid and self.dock['n'] >= 3 else None
 
     # ---------- control ----------
     def drive(self, v, w):
@@ -186,13 +250,19 @@ class TagNavigator(Node):
         x, y, yaw = pose
         tid = self.route[self.i]
         tx, ty, _ = self.g.nodes[tid]
-        d = math.hypot(tx - x, ty - y)
         prev = self.g.nodes[self.route[self.i - 1]] if self.i > 0 else None
+        dock = self.dock_for(tid)
+        on_tag = True
+        if dock is not None:                                            # drive the pallet's own centre line to its centre
+            on_tag = math.hypot(dock['c'][0] - tx, dock['c'][1] - ty) < 0.03
+            tx, ty = dock['c']
+            prev = (tx - 3.0 * math.cos(dock['h']), ty - 3.0 * math.sin(dock['h']), 0.0)
+        d = math.hypot(tx - x, ty - y)
 
         if self.state == 'LOST':
             self.state = 'TURN'
         if self.state == 'CENTRE':
-            e = self.down_error(tid)
+            e = self.down_error(tid) if on_tag else None              # pallet off its tag: centre on the pallet (map pose)
             self.get_logger().info(f'centre on tag {tid}: down camera {"none" if e is None else f"ex={e[0]:+.3f} ey={e[1]:+.3f}"}, map distance {d:.3f}',
                                    throttle_duration_sec=0.5)
             if e is None:
@@ -231,7 +301,18 @@ class TagNavigator(Node):
                 return
             if abs(err) < self.turn_tol:
                 self.state = 'DRIVE'
+                self.turn_blocked_t, self.backoff_from = None, None
             else:
+                now = self.get_clock().now().nanoseconds * 1e-9
+                if self.blocked and self.backoff_from is None:
+                    self.turn_blocked_t = self.turn_blocked_t or now
+                    if now - self.turn_blocked_t > self.backoff_after:
+                        self.backoff_from = (x, y)             # once started, back off the whole distance, then turn
+                        self.get_logger().info(f'turn blocked for {self.backoff_after:.0f} s: backing off {self.backoff_max:.2f} m')
+                elif not self.blocked:
+                    self.turn_blocked_t = None
+                if self.backoff_from is not None and math.hypot(x - self.backoff_from[0], y - self.backoff_from[1]) < self.backoff_max:
+                    return self.drive(-0.05, 0.0)
                 return self.drive(0.0, clamp(1.5 * err, self.wmax) if abs(err) > 0.15 else math.copysign(0.15, err))
         if abs(err) > 0.7:
             return self.stop('TURN')
@@ -240,7 +321,17 @@ class TagNavigator(Node):
         self.drive(v, clamp(2.0 * err, self.wmax))
 
     def reached(self, tid):
-        self.get_logger().info(f'node {tid} reached')
+        dock = self.dock_for(tid)
+        if dock:
+            tx, ty, _ = self.g.nodes[tid]
+            pose = self.pose()
+            self.get_logger().info(f'node {tid} reached (docked on pallet legs {dock["legs"][0]}/{dock["legs"][1]}: pallet centre '
+                                   f'{math.hypot(dock["c"][0] - tx, dock["c"][1] - ty) * 100:.1f} cm from the tag, axis '
+                                   f'{math.degrees(dock["h"]):.1f} deg, {dock["n"]} views'
+                                   + (f', robot {math.hypot(pose[0] - dock["c"][0], pose[1] - dock["c"][1]) * 100:.1f} cm from it)' if pose else ')'))
+        else:
+            self.get_logger().info(f'node {tid} reached')
+        self.dock = None
         self.i += 1
         if self.i >= len(self.route):
             self.route = []

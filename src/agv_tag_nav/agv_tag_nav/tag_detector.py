@@ -3,7 +3,8 @@ In : <cam>/image_raw + <cam>/camera_info for the front and down camera
 Out: /tf  camera_optical_frame -> det_<cam>_<id>   (pose of the tag seen by that camera, metres)
      /agv/tag_detections (String JSON: cam, stamp, per tag: id, range, xyz in the camera optical frame)
      /agv/<cam>/tags_debug (annotated image)
-Tag sizes: floor tags `tag_size` (0.20 m black square); pallet leg tags (ids >= `pallet_tag_min_id`) `pallet_tag_size`."""
+Tag sizes: floor tags `tag_size` (0.20 m black square); pallet leg tags (ids `pallet_tag_min_id`..`pallet_tag_max_id`,
+401-499) `pallet_tag_size`. Floor tags of the pallet zones start at 501, so they are floor-sized again."""
 import json
 import cv2
 import numpy as np
@@ -20,6 +21,7 @@ class TagDetector(Node):
         super().__init__('tag_detector')
         self.size = self.declare_parameter('tag_size', 0.20).value
         self.pallet_min_id = self.declare_parameter('pallet_tag_min_id', 401).value   # pallet leg tags: smaller
+        self.pallet_max_id = self.declare_parameter('pallet_tag_max_id', 499).value   # 501+: floor tags of the pallet zones
         self.pallet_size = self.declare_parameter('pallet_tag_size', 0.10).value
         cams = {'front': 'camera', 'down': 'camera_down'}                 # relative: /<ns>/camera/... in a fleet, /camera/... alone
         self.prefix = self.declare_parameter('frame_prefix', '').value     # 'agv3/' in a fleet: detection frames agv3/det_down_5 ...
@@ -54,7 +56,7 @@ class TagDetector(Node):
         found, tfs = [], []
         if ids is not None:
             for c, i in zip(corners, ids.flatten()):
-                obj = self.obj_pallet if int(i) >= self.pallet_min_id else self.obj
+                obj = self.obj_pallet if self.pallet_min_id <= int(i) <= self.pallet_max_id else self.obj
                 ok, rv, tv, err = cv2.solvePnPGeneric(obj, c.reshape(4, 2), self.K[cam], self.D[cam],
                                                        flags=cv2.SOLVEPNP_IPPE_SQUARE)
                 if not ok:

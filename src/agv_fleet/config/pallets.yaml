@@ -2,16 +2,28 @@
 #   name          pallet name (used everywhere: dashboard, tasks, log)
 #   tag           floor tag the pallet stands over when the simulation starts (its "home")
 #   approach_yaw  direction the robot drives in when it picks the pallet up [deg]: 0 = +x (east), 90 = +y (north),
-#                 180 = west, -90 = south. Not needed when the tag has only one lane (the robot comes from there).
+#                 180 = west, -90 = south. Not needed when the tag has only one lane (a zone cell: the robot comes from there).
 #   drop          default place for "move to default" in the dashboard / task generator (optional; can be changed there)
-# Keep pallet places at least 2 m apart (a stand is 0.82 m wide: 2 m leaves 1.18 m between two stands); the drop places
-# are one row on y = 12, 4 m or more apart, each with free lanes north and south to drive in and out.
 # Every pallet gets two AprilTags on the legs the robot drives towards (ids from 401, in this order): its identity.
+# The marked cells (zones) are defined in pallet_zones.yaml; their tag ids are printed by place_pallets.py and listed
+# under `zones:` in the tag map:
+#   pickup_north (the top row, y 24)               271 272 273 274 276 (dead ends, entered from the south)
+#   drop_west    (in the warehouse's taped area x -7.1..-2.8, y 11.0..15.6)   north row 531 532 533 (x -6, -4.8, -3.6), south row 536 537 538
+#   drop_east    (in the warehouse's taped area x 2.8..7.1, y 11.0..15.6)     north row 541 542 209 (x 3.6, 4.8, 6), south row 545 546 547  (free places)
+#   exit_pickup  (one row along the south wall, east of the big rack)   509 510 7 511 512 513 (x 7.6 .. 13.6)
+#   drop_centre  (in the warehouse's taped area at the centre, x -2.15..2.15, y -2.3..2.3)  north row 518 1 519 (x -1.2, 0, 1.2), south row 522 523 524
 # After a change:  python3 src/agv_fleet/scripts/place_pallets.py   then   colcon build --symlink-install
 pallets:
-  - {name: pallet_1, tag: 271, approach_yaw: 90, drop: 191}
-  - {name: pallet_2, tag: 272, approach_yaw: 90, drop: 193}
-  - {name: pallet_3, tag: 273, approach_yaw: 90, drop: 195}
-  - {name: pallet_4, tag: 274, approach_yaw: 90, drop: 197}
-  - {name: pallet_5, tag: 276, approach_yaw: 90, drop: 199}
-  - {name: pallet_6, tag: 7, approach_yaw: -90}
+  # top row (pick-up) -> the drop_west grid (the taped area west of the centre aisle)
+  - {name: pallet_1, tag: 271, approach_yaw: 90, drop: 531}
+  - {name: pallet_2, tag: 272, approach_yaw: 90, drop: 532}
+  - {name: pallet_3, tag: 273, approach_yaw: 90, drop: 533}
+  - {name: pallet_4, tag: 274, approach_yaw: 90, drop: 536}
+  - {name: pallet_5, tag: 276, approach_yaw: 90, drop: 537}
+  # exit corner (pick-up, near tag 7) -> the drop_centre grid (the taped area at the warehouse centre)
+  - {name: pallet_6, tag: 7, drop: 518}
+  - {name: pallet_7, tag: 509, drop: 1}
+  - {name: pallet_8, tag: 510, drop: 519}
+  - {name: pallet_9, tag: 511, drop: 522}
+  - {name: pallet_10, tag: 512, drop: 523}
+  - {name: pallet_11, tag: 513, drop: 524}

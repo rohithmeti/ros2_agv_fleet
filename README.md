@@ -45,7 +45,8 @@ one terminal each) · [DASHBOARD.md](DASHBOARD.md) (everything from the browser)
 * A **GPU** is strongly recommended (Gazebo renders 10 cameras and 5 lidars). Tested on a laptop with an RTX 3060 Laptop
   GPU and 16 GB RAM. On a hybrid-graphics laptop use the discrete GPU (`system76-power graphics nvidia`,
   `prime-select nvidia`) and the performance power profile.
-* **Internet on the first run** (Gazebo Fuel models of the warehouse and the charging station, about 15 MB, cached in `~/.ignition/fuel`).
+* **No internet needed:** every model and texture of the simulation is in the workspace (`src/my_bot_description/models`,
+  including the Gazebo Fuel models the warehouse uses, see Credits). Nothing is downloaded at start.
 * About 2 GB free disk for the build.
 
 ## 2. Install and build
@@ -82,9 +83,10 @@ ros2 launch fms_bringup dashboard.launch.py          # open http://localhost:808
 ```
 1. **Start all** (System bar at the top). The parts start in order - simulator, navigation, traffic scheduler, pallet
    registry, fleet adapters, dispatcher - and turn green (about 2 minutes). Click a part's name to see its log.
-2. **Tasks -> Pallets -> Move all to "Move to"**: the five pallets on the top row (tags 271-274, 276) are carried to their default places
-   (191, 193, 195, 197, 199: one row, 4 m or more apart). Watch the **Auctions** (every robot's bid, the winner), the **Robots** table (MOVING,
-   WAIT_TRAFFIC, LIFTING, LOWERING, the pallet on board) and the map (routes, pallets riding on robots).
+2. **Tasks -> Pallets -> Move all to "Move to"**: all 11 pallets are carried to their default places - the five on the top row
+   (tags 271-274, 276) into the **north drop block**, the six in the **exit corner** (near tag 7) into the **centre drop block**
+   (both 2 x 3 blocks of marked places, see 4.2). Watch the **Auctions** (every robot's bid, the winner), the **Robots** table
+   (MOVING, WAIT_TRAFFIC, LIFTING, LOWERING, the pallet on board) and the map (routes, pallets riding on robots).
 3. **All back home** puts them back. Single tasks, patrols and a random task generator are in the other tabs.
 4. **Stop all** when done.
 
@@ -110,29 +112,46 @@ Options: `--robot agvN` (only that robot may take it), `--high` (priority), `--i
 Many tasks: `ros2 run fms_bringup fms_task_generator --pallets default` (all pallets to their drop places; `--pallets home`
 back) or `--count 10 --interval 20 --kinds delivery,patrol --seed 1` (random, repeatable). Status: `ros2 run fms_bringup fms_status`.
 
-### 4.2 Pallets
+### 4.2 Pallets and pallet zones
+Pallets stand on **marked places** grouped in **zones**, like the floor marking of a real warehouse: every place has an
+AprilTag in its centre and a square of **yellow-black floor tape** around it - the warehouse's own tape (the texture of
+its taped areas). The three drop zones are the warehouse's **taped areas** (4.3 x 4.55 m, yellow-black border); the two
+pick-up rows get a border of the same tape. A place is a dead end with one straight lane to the lane line in front of it,
+so a robot always drives straight in, facing the pallet's leg tags.
+
+| Zone | Places (tag ids) | Where |
+|---|---|---|
+| `pickup_north` | 271 272 273 274 276 | the top row (y 24), entered from the south |
+| `drop_west` | 531 532 533 / 536 537 538 | taped area x -7.07 .. -2.77, y 11.04 .. 15.6: 3 x 2 places, x -6 / -4.8 / -3.6, y 13.95 / 12.65 (the five top-row pallets go here) |
+| `drop_east` | 541 542 209 / 545 546 547 | taped area x 2.81 .. 7.11, y 11.04 .. 15.6: 3 x 2 places, x 3.6 / 4.8 / 6, y 13.95 / 12.65 (free places) |
+| `exit_pickup` | 509 510 7 511 512 513 | one row along the south wall in the exit corner, x 7.6 - 13.6, east of the big rack |
+| `drop_centre` | 518 1 519 / 522 523 524 | taped area at the warehouse centre, x -2.15 .. 2.15, y -2.275 .. 2.275: 3 x 2 places, x -1.2 / 0 / 1.2, y 0.65 / -0.65 |
+Places are 1.2 m apart in a row and 1.3 m between rows (a pallet stand is 0.82 m), each in a 1.1 m tape square. The boxes
+and the cart that stood in the taped areas were removed.
+
 | Pallet | Home tag (start) | Default drop | Leg tags |
 |---|---|---|---|
-| pallet_1 | 271 | 191 | 401 / 402 |
-| pallet_2 | 272 | 193 | 403 / 404 |
-| pallet_3 | 273 | 195 | 405 / 406 |
-| pallet_4 | 274 | 197 | 407 / 408 |
-| pallet_5 | 276 | 199 | 409 / 410 |
-| pallet_6 | 7 | - | 411 / 412 |
+| pallet_1 .. pallet_5 | 271, 272, 273, 274, 276 (top row) | 531, 532, 533, 536, 537 (drop_west) | 401/402 .. 409/410 |
+| pallet_6 | 7 (exit corner) | 518 (drop_centre) | 411 / 412 |
+| pallet_7 .. pallet_11 | 509, 510, 511, 512, 513 (exit corner) | 1, 519, 522, 523, 524 (drop_centre) | 413/414 .. 421/422 |
 Every simulation starts with the pallets on their home tags. A move is checked first (pallet standing, target free), every
 pick-up is checked against the pallet's own AprilTags, and every pick-up and drop is logged to `~/.ros/fms_pallet_log.csv`.
+The robot **docks on the leg tags**: on the way in its front camera sees the two leg tags, the navigator computes the
+pallet's real centre and axis from them and drives in along that line, so a pallet standing a few cm or degrees off its
+place is still picked up square (log line `dock on pallet legs 413/414: centre ... cm from tag 509, axis ... deg`).
 
 ### 4.3 One robot directly, and RViz
 * RViz: `ros2 launch agv_fleet rviz.launch.py` (buttons **agv1 goal ... agv5 goal**: pick one, click a tag);
   `view:=showcase` adds lidar, TF frames and every robot's camera with the TF overlay.
 * Terminal: `ros2 topic pub --once /agv3/agv/goal_node std_msgs/msg/Int32 "{data: 1}"` (`-1` cancels);
   jack: `ros2 topic pub --once /agv3/jack/cmd std_msgs/msg/Float64 "{data: 0.06}"` (`0.0` = down).
-* A single AGV without the fleet: `ros2 launch agv_tag_nav agv01_navigation.launch.py` (starts on tag 1).
+* A single AGV without the fleet: `ros2 launch agv_tag_nav agv01_navigation.launch.py` (starts on tag 1, a place of `drop_centre`).
 
 ## 5. Where to change what
 | To change | Edit | Then |
 |---|---|---|
 | pallets: where they stand, approach direction, default drop | `src/agv_fleet/config/pallets.yaml` | `python3 src/agv_fleet/scripts/place_pallets.py`, rebuild |
+| pallet zones: marked places (blocks of cells), their lane lines, objects to clear; extra tag columns (`tag_columns`) | `src/agv_fleet/config/pallet_zones.yaml` | the same `place_pallets.py` (it also checks the tag graph and the zones' clearance to every obstacle), rebuild |
 | robots (number, names), sensor rates, world, jack on/off | `src/agv_fleet/config/fleet.yaml` | `python3 src/agv_fleet/scripts/make_fleet.py`, rebuild |
 | charging stations | `src/agv_fleet/config/charging_stations.yaml` | see `src/agv_fleet/README.md` |
 | fleet manager: speeds, battery, auction rule, traffic, jack timing, start battery | `src/agv_fms/fms_bringup/config/fms.yaml` | restart the fleet manager |
@@ -157,8 +176,10 @@ jitter: roll/pitch/height change < 0.03 mm, each drive wheel carries 78-83 N). G
 is 30 mm below the working range so a plate can never rest on it (the physics engine would switch the drive off).
 
 ### 6.2 The warehouse, tags and pallets
-The Gazebo "Tugbot" warehouse (30 x 50 m) with **297 AprilTags** (36h11, 0.20 m) on the floor - 282 on an orthogonal grid
-along the aisle centre lines, 15 in the charging area (dock tags 301-305 and the "dock spine" 282-291) - joined by **463
+The Gazebo "Tugbot" warehouse (30 x 50 m) with **332 AprilTags** (36h11, 0.20 m) on the floor - the orthogonal grid
+along the aisle centre lines, 15 in the charging area (dock tags 301-305 and the "dock spine" 282-291), the pallet
+zones' tags (509-549) and two extra tag columns at x -1.2 / 1.2 between the centre and the top row (551-559, 571-579) -
+joined by **492
 lanes**, all usable in both directions, never diagonal, never through a rack. The tag table is
 `src/agv_tag_nav/config/tag_map_warehouse_ortho.yaml`; the world and the table are written by the same scripts, so they agree.
 
@@ -172,9 +193,9 @@ legs facing the approaching robot are the pallet's identity.
 | Node | Job |
 |---|---|
 | `tag_map_node` | publishes every tag's pose (`map -> tag_N`) and the graph for RViz |
-| `tag_detector` | finds tags in both cameras (OpenCV, `solvePnP`) -> TF `camera -> det_<cam>_<id>`; floor tags 0.20 m, pallet leg tags (>= 401) 0.10 m |
+| `tag_detector` | finds tags in both cameras (OpenCV, `solvePnP`) -> TF `camera -> det_<cam>_<id>`; floor tags 0.20 m, pallet leg tags (401-499) 0.10 m; zone floor tags start at 501 |
 | `tag_localizer` | `T_map_base = T_map_tag * inverse(T_base_tag)` -> TF `map -> odom`; the down camera's fix is exact and always used, the front camera's within 2.5 m at 50 %, vertical tags (pallets, chargers) ignored |
-| `tag_navigator` | route (Dijkstra, or the route the fleet manager commands) -> drive tag to tag: turn on the spot, drive the lane, centre on the tag with the down camera (2 cm); straight-run tags are driven over without stopping; up to 0.6 m/s |
+| `tag_navigator` | route (Dijkstra, or the route the fleet manager commands) -> drive tag to tag: turn on the spot, drive the lane, centre on the tag with the down camera (2 cm); straight-run tags are driven over without stopping; up to 0.6 m/s. Into a pallet: docks on the pallet's two leg tags (front camera) - drives the pallet's own centre line to its centre |
 | `safety_stop` | lidar against the real footprint: slows and stops in the corridor ahead, blocks turns into obstacles, caps the speed, stops the wheels when the commands stop or the node exits |
 A tag only encodes its id; its position comes from the tag table. Frames: `map -> agvN/odom -> agvN/base_footprint ->
 agvN/base_link -> agvN/camera_*`, detections `agvN/det_front_N`, `agvN/det_down_N`.
@@ -205,6 +226,26 @@ agvN/base_link -> agvN/camera_*`, detections `agvN/det_front_N`, `agvN/det_down_
   same lane or tag at once - one waits (`WAIT_TRAFFIC`) until the other has passed, and the moderator avoids gridlocks. A
   robot that waits too long for a tag (a parked robot) re-routes around it; a robot carrying a pallet never routes through
   a tag with another pallet on it.
+* **Following.** The moderator (as in Open-RMF) lets a robot follow another one up to the tag that one stands on and
+  leaves the spacing to the robots. The adapter therefore sends its navigator only up to the last granted tag that is
+  `follow_gap` (1.6 m, centre to centre) behind any robot on its path ahead, so a follower stops and waits on a tag
+  (`WAIT_TRAFFIC`) instead of being stopped by its lidar. Robots that are only near a tag of its path (turning off it,
+  crossing) count only if their number is lower, so two robots never wait for each other.
+* **Spreading routes.** Every tag another robot has reserved costs `congestion_cost` (0.8 m) extra when a robot plans,
+  so robots take a parallel aisle when one is about as short instead of queueing on the same lane.
+* **Footprint with a pallet.** Carrying a pallet (0.82 m square) a robot reserves with `traffic_radius_loaded` (0.60 m
+  instead of 0.45 m), keeps `pallet_keep_out` away from standing pallets, and its safety stop uses the pallet as the
+  footprint: a corridor as wide as the pallet, the pallet's sweep when turning, turns at most 0.4 rad/s with gentle
+  acceleration, its own four legs ignored. An empty robot drives under a standing pallet to pick it up; a loaded one never
+  gets close to one. Pallets can only be moved to pallet places (a pallet on a lane would block every loaded robot).
+* **Obstacles.** When the lidar keeps a robot stopped for `obstacle_reroute_after` (4 s) and it is not a fleet robot, the
+  adapter puts the obstacle on the map (robot pose + heading x the measured distance), finds the tag or lane of the graph
+  it is on, blocks that tag / lane for `obstacle_block_time` (60 s), tells every adapter (`/fms/blocked`) and re-plans from
+  its last tag around it (the navigator backs off up to 0.3 m when the turn is blocked). With no other way it waits. A
+  robot stuck longer than `stuck_release_after` (20 s) keeps only the lane it is on, so the others get past.
+* **Pallet slip.** Anything the lidar sees inside the carried pallet's own square can only be one of its legs out of
+  place: the pallet slid on the plate. The robot stops, puts it down where it is (the registry records it there) and the
+  task fails with that reason, instead of standing BLOCKED.
 * **Execution.** A delivery = go to pickup, **lift**, wait, go to drop-off, **lower**, wait; patrol, go-to and charge are
   similar. After its last task a robot goes back to its charger (new work interrupts that). A simulated battery drains
   with the same power model and charges on the dock.
@@ -228,8 +269,19 @@ Package details: [src/agv_fms/README.md](src/agv_fms/README.md).
 Message definitions: `src/agv_fms/fms_msgs/msg/` and `srv/` (each file is commented).
 
 ## 8. Tools
-* **Pallets:** `python3 src/agv_fleet/scripts/place_pallets.py` (from `config/pallets.yaml`; the pallet design and checks
-  are in `src/agv_tag_nav/scripts/add_pallets.py`).
+* **Pallets and zones:** `python3 src/agv_fleet/scripts/place_pallets.py` (from `config/pallet_zones.yaml` and
+  `config/pallets.yaml`; zones: `src/agv_tag_nav/scripts/make_pallet_zones.py`, pallet design and checks:
+  `src/agv_tag_nav/scripts/add_pallets.py`).
+* **Tag graph check:** `python3 src/agv_tag_nav/scripts/check_graph.py --tag-map <tag map> [--plot x0 x1 y0 y1 out.png]` -
+  every tag reachable, lanes axis-parallel, no lane over a tag or crossing another without a tag, tags >= 0.5 m apart, and
+  with a pallet on every place: a carried pallet on any other lane keeps 0.15 m (lane >= 0.56 m from a stand), a pallet
+  turning on a tag keeps 0.15 m (tag >= 0.73 m from a stand), places further apart than `pallet_keep_out`
+  (`place_pallets.py` runs it and stops on an error).
+* **Clearance check** of every tag and lane against the world's collision geometry (racks, walls, boxes):
+  `python3 src/agv_tag_nav/scripts/check_clearance.py --world <world.sdf> --tag-map <tag map> [--plot x0 x1 y0 y1 out.png]`
+  (`place_pallets.py` runs it for the zones). Limits: 0.56 m beside a lane (a carried pallet is 0.41 m wide each side +
+  0.15 m), 0.73 m around a turn tag (a turning pallet sweeps 0.58 m + 0.15 m). `--slam <map.yaml>` adds the SLAM map as
+  information (the warehouse SLAM map is about 0.4 m off at the south wall, so it never fails the check).
 * **Fleet folders:** `python3 src/agv_fleet/scripts/make_fleet.py`.
 * **Drift check against Gazebo's ground truth:** `python3 src/agv_tag_nav/scripts/drift_check.py 1 301 --ns agv1`.
 * **Map a new world** with SLAM: `ros2 launch agv_tag_nav agv01_mapping.launch.py`, then `src/agv_tag_nav/scripts/save_map.sh <name>`;
@@ -280,7 +332,9 @@ Not in the repository: `build/`, `install/`, `log/` (colcon output).
 |---|---|
 | Gazebo opens but nothing moves | the first start loads the world and downloads models; check `ros2 topic hz /agv1/scan` |
 | `not localised yet` | a robot must see a tag first; all robots start on their dock tags |
-| robot in `BLOCKED` | its lidar sees something in its corridor |
+| robot in `BLOCKED` | its lidar sees something in its corridor; after 4 s it re-routes around it (log `obstacle ... re-routing`) |
+| task `FAILED: the carried pallet slipped` | the pallet slid on the lift plate; it was put down where the robot stood - move it again from there |
+| move rejected `not a pallet place` | pallets can only go to the places of the pallet zones or a pallet's home tag |
 | robot in `WAIT_TRAFFIC` for long | another robot holds its next tags; it re-routes after 12 s if it can |
 | a part dies with `malloc()` / strange errors | a message changed and not everything was rebuilt: `colcon build --symlink-install --packages-above fms_msgs` |
 | task `FAILED: no feasible bid` | battery too low even after charging, or a tag does not exist |
@@ -289,14 +343,13 @@ Not in the repository: `build/`, `install/`, `log/` (colcon output).
 
 ## 12. Limits and roadmap
 * The lidar (with the jack) sees only forward: nothing beside or behind a turning robot is detected.
-* A carried pallet is wider than the robot (0.82 m); the traffic scheduler and the safety stop still use the robot's own
-  size. The pallet places have the room; not every tag in the warehouse has.
-* The leg tags identify a pallet but are not yet used to dock on it (the robot centres on the floor tag under the pallet).
+* A pallet that slips or falls off the plate is detected within about 1.5 s (its front legs are no longer at the plate's
+  corners); it is recorded at the tag where the robot stopped, up to ~1 m from where it really lies.
 * The battery is simulated (deliberately small, 0.5 Ah, so charging shows up within minutes); the jack's energy is not modelled.
 * Time predictions are 10-35 % optimistic (the AGV stops and centres at every turn).
 * Simulation only.
 
-Next: docking on the pallet's leg tags, pallet size in traffic and planning, calibrated time model, real robots.
+Next: pallet size in traffic and planning, calibrated time model, real robots.
 
 ## 13. Credits and licences
 * This workspace: Apache License 2.0, see [LICENSE](LICENSE).
@@ -304,6 +357,17 @@ Next: docking on the pallet's leg tags, pallet size in traffic and planning, cal
   `rmf_battery` 0.5.0, `rmf_task` 2.10.0), Copyright (C) Open Source Robotics Foundation, Apache License 2.0; renamed and
   adapted, every file keeps its original header; changes in [src/agv_fms/core/NOTICE.md](src/agv_fms/core/NOTICE.md).
   `fms_traffic/thirdparty/fcl` is FCL 0.6 (BSD licence), as bundled by Open-RMF.
-* Warehouse, shelves and the charging station: Gazebo Fuel models (Tugbot warehouse, MovAi Tugbot-charging-station).
+* **Third-party models (not covered by the Apache-2.0 licence above)**, copied from Gazebo Fuel into
+  `src/my_bot_description/models/` so the simulation runs offline; each folder has a `SOURCE.md` with origin and licence:
+
+  | Folder | Fuel model | Licence |
+  |---|---|---|
+  | `warehouse` | OpenRobotics/Warehouse | CC BY-NC-ND 4.0 |
+  | `shelf` | MovAi/shelf | CC BY-NC 4.0 |
+  | `shelf_big`, `pallet_box_mobile`, `cart_model_2`, `tugbot_charging_station`, `tugbot`, `movai_pallet` | MovAi/shelf_big, pallet_box_mobile, cart_model_2, Tugbot-charging-station, Tugbot, pallet | CC BY-NC-ND 4.0 |
+
+  They are **for non-commercial use only** and are unchanged, except that `pallet_box_mobile` and `movai_pallet` point
+  their mesh paths to the local copies instead of Fuel (a technical modification, CC 4.0 section 2(a)(4)). The floor tape
+  of the pallet places uses the warehouse's own tape image unchanged: small meshes (`agv_tags/meshes/tape_*.dae`) repeat it.
 * Pallet size: EPAL 6 half pallet (https://www.epal-pallets.org/eu-en/load-carriers/epal-6-half-pallet).
 * AprilTag 36h11 detection: OpenCV `aruco` module.

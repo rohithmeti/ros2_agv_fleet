@@ -1,0 +1,94 @@
+# Pallet zones on the warehouse floor: blocks of marked cells, like the storage and staging areas of a real warehouse.
+# Every cell gets an AprilTag in its centre and a square of yellow-black floor tape around it (a pallet place); each block
+# gets a border of the same tape (the warehouse's own tape texture), unless the floor already has one (border_rect). A pallet stands centred on the cell tag.
+# A cell is a dead end: it has ONE short lane to its "approach" tag on the lane line in front of it, so a robot always
+# drives straight in (and sees the pallet's leg tags), and robots never cut through a block.
+#
+#   columns     x of the cell centres [m]
+#   rows        one per row of cells: y of the cell centres and y of the lane line the cells open to (approach_y).
+#               Keep the cells >= 1.2 m from their approach line (a robot turning there with a pallet sweeps 0.58 m).
+#   square      side of the yellow tape square around a cell [m] (a pallet stand is 0.82 m)
+#   clear       world objects (model names) to remove for the zone
+#   remove      old tag ids to remove for the zone (optional)
+#   add_lanes   [[a, b], ...] extra lanes (optional), e.g. to reconnect tags whose way went through the block
+#   id_start    first id for this zone's new tags (optional; keeps the ids of a zone fixed when other zones change)
+#   border_rect [x0, x1, y0, y1] of a taped border the floor already has: no hazard border is drawn (optional)
+# Pitch between cells 1.2-1.4 m: 0.4-0.6 m between two pallets - tight, but every cell can be reached on its own.
+#
+# After a change:  python3 src/agv_fleet/scripts/place_pallets.py   (zones + pallets)   then   colcon build --symlink-install
+# The script can be run again: it first undoes what it did before (recorded in the tag map under zones_undo).
+
+id_start: 501                  # new floor tags get ids from here (floor 0-305, pallet leg tags from 401)
+
+# Lane lines moved before the zones are made: the lane along the south wall goes 0.3 m south, so a robot turning there
+# stays 0.7 m clear of the shelf ends and the exit cells keep room to the wall.
+move_lines:
+  - {y: -22.0, to: -22.3}
+
+zones:
+  # the top row: where pallet_1..pallet_5 stand at the start (the existing tags are reused). As a zone the places are dead
+  # ends, so a robot always drives in from the south, facing the pallet's leg tags (never sideways along the row).
+  - name: pickup_north
+    columns: [-10.0, -8.0, -6.0, -4.0, 0.0]
+    rows:
+      - {y: 24.0, approach_y: 22.0}
+    square: 1.2
+
+  # the warehouse's own yellow-black taped areas north of the centre (part of the warehouse floor: tape_pick1 at
+  # x -7.07..-2.77 and tape_pick2 at x 2.81..7.11, both y 11.04..15.60). The boxes and the cart that stood in them are
+  # removed; each holds a 3 x 2 grid of pallet places. border_rect = the taped area: no extra border is drawn (the floor
+  # already has it), the dashboard draws it there. Columns -6.0 / 6.0 stay on the existing lane columns.
+  - name: drop_west
+    id_start: 531
+    columns: [-6.0, -4.8, -3.6]
+    rows:
+      - {y: 13.95, approach_y: 16.0}
+      - {y: 12.65, approach_y: 10.25}
+    square: 1.1
+    border_rect: [-7.07, -2.77, 11.04, 15.60]
+    clear: [pallet_box, cart1]
+  - name: drop_east
+    id_start: 541
+    columns: [3.6, 4.8, 6.0]
+    rows:
+      - {y: 13.95, approach_y: 16.0}
+      - {y: 12.65, approach_y: 10.25}
+    square: 1.1
+    border_rect: [2.81, 7.11, 11.04, 15.60]
+    clear: [pallet_box_mobile, pallet_box_mobile_0, pallet_box_mobile_1]
+
+  # the exit corner near tag 7: one row of six pick-up cells along the south wall, EAST of the big rack.
+  # The racks west of x 6.75 end at y -21.96 (collision box): a lane along y -22.3 there would pass 0.34 m from them,
+  # so the row starts at x 7.6 (its first turn point is 0.92 m from the rack corner). The box pallet at the door is removed.
+  - name: exit_pickup
+    id_start: 509
+    columns: [7.6, 8.8, 10.0, 11.2, 12.4, 13.6]
+    rows:
+      - {y: -23.55, approach_y: -22.3}
+    square: 1.1
+    clear: [pallet_box_0]
+
+  # centre of the warehouse: the warehouse's own taped drop area around the origin (the floor model's drop_area_visual,
+  # x -2.15..2.15, y -2.275..2.275). A 3 x 2 grid; tag 1 (0, 0.75) becomes the middle place of the north row.
+  - name: drop_centre
+    id_start: 518
+    columns: [-1.2, 0.0, 1.2]
+    rows:
+      - {y: 0.65, approach_y: 3.65}
+      - {y: -0.65, approach_y: -2.45}
+    square: 1.1
+    border_rect: [-2.15, 2.15, -2.275, 2.275]
+    # 134 would be a stub on a place's entry lane; 119-121 was a dead-end aisle between two shelves that ended at tag 1
+    # (a lane on to the x -2.9 line would pass 0.22 m from the shelves): removed. The row east of tag 1 (123-125) is
+    # joined to the x 2.6 line instead.
+    remove: [134, 119, 120, 121]
+    add_lanes: [[123, 147], [123, 109]]
+
+
+# Extra tag columns in empty floor: tags where the column crosses the lane lines (lanes split there) and at the heights of
+# the neighbouring column's tags (joined by a short lane), chained north-south. Checked like the zones (clearance + graph).
+tag_columns:
+  # from drop_centre's north approach tags (520 at x -1.2, 521 at x 1.2, y 3.65) up to the pickup-north lane line (y 22),
+  # next to the x 0 column, between the two taped drop areas (1.6 m from their tape)
+  - {x: -1.2, y_from: 3.65, y_to: 22.0, id_start: 551}
+  - {x: 1.2, y_from: 3.65, y_to: 22.0, id_start: 571}

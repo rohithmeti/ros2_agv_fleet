@@ -30,6 +30,14 @@ robot:                         # every AGV (same model): used by its fleet adapt
   use_traffic: true            # drive by reservations of the traffic scheduler (when it runs)
   traffic_radius: 0.45         # [m] footprint circle used to find conflicts between two robots' paths
   reroute_after: 12.0          # [s] waiting this long for the same tag -> re-route around robots standing in the way
+  pallet_keep_out: 1.15       # [m] a robot carrying a pallet stays this far from standing pallets (zone approach tags are 1.2 m from their cells)
+  traffic_radius_loaded: 0.60  # [m] footprint circle while carrying a pallet (0.82 m stand, sweeps 0.58 m when turning)
+  follow_gap: 1.6              # [m] centre to centre: a robot drives only up to the last tag this far behind a robot on its
+                               #     path ahead (0.6 m body + braking at 0.6 m/s + the lidar's slow band) - no lidar stops
+  congestion_cost: 0.8         # [m] extra cost per tag another robot has reserved: routes spread over parallel aisles
+  obstacle_reroute_after: 4.0  # [s] stopped by the lidar this long (not by a fleet robot): block the tag / lane, re-route
+  obstacle_block_time: 60.0    # [s] a reported obstacle keeps its tag / lane blocked this long (shared on /fms/blocked)
+  stuck_release_after: 20.0    # [s] stuck this long: keep only the lane the robot is on, the others may pass
 
 initial_soc:                   # battery at start (battery simulator)
   agv1: 1.0

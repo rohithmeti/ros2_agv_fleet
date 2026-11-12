@@ -192,6 +192,19 @@ function staticLayer() {
   for (const [a, b] of MAP.edges) { const p = MAP.nodes[a], q = MAP.nodes[b]; if (!p || !q) continue;
     const [u1, v1] = sx(...p), [u2, v2] = sx(...q); g.moveTo(u1, v1); g.lineTo(u2, v2); }
   g.stroke();
+  // pallet zones: yellow tape square per place, yellow-black hazard border around the block (as on the floor)
+  for (const [name, z] of Object.entries(MAP.zones || {})) {
+    const h = z.square / 2, xs = z.cells.map(c => c[1]), ys = z.cells.map(c => c[2]);
+    const box = (x0, x1, y0, y1) => { const [u0, v0] = sx(x1, y0), [u1, v1] = sx(x0, y1); return [Math.min(u0, u1), Math.min(v0, v1), Math.abs(u1 - u0), Math.abs(v1 - v0)]; };
+    const g2 = 0.16 + h;
+    const r = z.border_rect || [Math.min(...xs) - g2, Math.max(...xs) + g2, Math.min(...ys) - g2, Math.max(...ys) + g2];
+    const [bu, bv, bw, bh] = box(...r);
+    g.lineWidth = 3; g.strokeStyle = '#ffc800'; g.setLineDash([]); g.strokeRect(bu, bv, bw, bh);
+    g.strokeStyle = '#111'; g.setLineDash([5, 5]); g.strokeRect(bu, bv, bw, bh); g.setLineDash([]);
+    g.lineWidth = 1.2; g.strokeStyle = '#ffc800';
+    for (const [id, x, y] of z.cells) { const [u, v, w, hh] = box(x - h + 0.03, x + h - 0.03, y - h + 0.03, y + h - 0.03); g.strokeRect(u, v, w, hh); }
+    g.fillStyle = '#ffc800'; g.font = '600 10px Inter, system-ui'; g.fillText(name.replace('_', ' '), bu, bv - 4);
+  }
   const docks = new Set(Object.values(MAP.docks).map(String));
   for (const [id, p] of Object.entries(MAP.nodes)) {
     const [u, v] = sx(...p); g.fillStyle = docks.has(id) ? '#f5b942' : '#5d7184'; g.fillRect(u - 2, v - 2, 4, 4);
@@ -397,7 +410,7 @@ function renderPallets(P) {
   }
   for (const p of P) {
     $('pw-' + p.name).innerHTML = p.carried_by ? `<b style="color:#f2c98a">on ${esc(p.carried_by)}</b>` :
-      `tag ${p.tag}` + (p.task ? ` <span class="muted">(${esc(p.task)})</span>` : '');
+      `tag ${p.tag}` + (p.zone ? ` <span class="muted">${esc(p.zone.replace('_', ' '))}</span>` : '') + (p.task ? ` <span class="muted">(${esc(p.task)})</span>` : '');
     $('ps-' + p.name).textContent = p.seen_by ? `${p.seen_by} at (${p.seen_xy[0].toFixed(1)}, ${p.seen_xy[1].toFixed(1)})` : '—';
   }
 }

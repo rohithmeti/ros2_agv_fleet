@@ -7,6 +7,7 @@ import yaml
 class TagGraph:
     def __init__(self, path):
         d = yaml.safe_load(open(path))
+        self.raw = d
         self.tag_size = float(d['tag_size'])
         self.frame = d.get('frame', 'map')
         self.nodes = {int(i): (float(n['x']), float(n['y']), float(n.get('yaw', 0.0)))

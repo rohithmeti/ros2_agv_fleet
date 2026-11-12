@@ -6,8 +6,10 @@
   robot; its identity is checked against the leg tags seen (its two AprilTags). LOWERED at tag T -> it stands on T.
 * Tracking by tag: every robot's front camera that sees a pallet leg tag updates that pallet's "last seen" (robot, time,
   map position from the robot pose + camera mount + the tag in the image).
-* Move requests (/fms/move_pallet): pallet must be standing and not already being moved, target tag free of pallets and of
-  other moves -> a delivery task (pickup = its tag, dropoff = target) goes to the dispatcher (/fms/task_request).
+* Move requests (/fms/move_pallet): pallet must be standing and not already being moved, the target must be a pallet place
+  (a place of a pallet zone or a pallet's home: a pallet standing on a lane would block every robot carrying a pallet),
+  free of pallets and of other moves -> a delivery task (pickup = its tag, dropoff = target) goes to the dispatcher.
+* Every drop is logged with where the robot (= the pallet's centre, it docks centred) put it: cm from the tag, heading.
 * Log: every event to the terminal, to /fms/pallet_events (String) and to a CSV file (`log_file`).
 In : /fms/jack_event, /fms/robot_state, /fms/task_state, /agvN/agv/tag_detections
 Out: /fms/pallets (PalletStates, latched), /fms/pallet_events, /fms/task_request; service /fms/move_pallet
@@ -53,6 +55,8 @@ class PalletRegistry(Node):
                                   'seen_by': '', 'seen_t': None, 'seen_xy': (0.0, 0.0)}
             for t in it['leg_tags']:
                 self.leg[int(t)] = name
+        self.places = {int(c) for z in (tag_map.get('zones') or {}).values() for c in z['cells']} | \
+            {q['home'] for q in self.pallets.values()}            # where a pallet may stand
         self.robots = {}                                           # name -> (x, y, yaw)
         self.count = 0
 
@@ -132,7 +136,13 @@ class PalletRegistry(Node):
                 return self.log('warning', '', m.tag, m.robot, m.task_id, 'lowered without a pallet on board')
             q = self.pallets[name]
             q['carried_by'], q['tag'] = '', m.tag
-            self.log('placed', name, m.tag, m.robot, m.task_id, f'home {q["home"]}')
+            where = ''
+            if m.robot in self.robots and m.tag in self.nodes:
+                rx, ry, ryaw = self.robots[m.robot]
+                tx, ty = self.nodes[m.tag]
+                where = f'{math.hypot(rx - tx, ry - ty) * 100:.1f} cm from the tag, heading {math.degrees(ryaw):.1f} deg; '
+            self.log('placed', name, m.tag, m.robot, m.task_id, where + f'home {q["home"]}'
+                     + ('' if m.tag in self.places else ' - NOT a pallet place'))
         self.publish()
 
     def check_lost(self):
@@ -182,6 +192,7 @@ class PalletRegistry(Node):
         why = ('unknown pallet ' + req.pallet if q is None else
                f'{req.pallet} has no default drop place - give a tag' if to < 0 else
                f'tag {to} does not exist' if to not in self.nodes else
+               f'tag {to} is not a pallet place (a pallet on a lane would block robots carrying pallets)' if to not in self.places else
                f'{req.pallet} is being carried by {q["carried_by"]}' if q['carried_by'] else
                f'{req.pallet} already has a move on its way ({q["pending"]})' if q['pending'] else
                f'{req.pallet} already stands on tag {to}' if q['tag'] == to else
