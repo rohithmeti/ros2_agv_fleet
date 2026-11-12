@@ -1,7 +1,9 @@
 """Camera scan: finds AprilTags (36h11) in each camera and publishes each one as a TF.
 In : <cam>/image_raw + <cam>/camera_info for the front and down camera
 Out: /tf  camera_optical_frame -> det_<cam>_<id>   (pose of the tag seen by that camera, metres)
-     /agv/tag_detections (String JSON: cam, stamp, ids, range)   /agv/<cam>/tags_debug (annotated image)"""
+     /agv/tag_detections (String JSON: cam, stamp, per tag: id, range, xyz in the camera optical frame)
+     /agv/<cam>/tags_debug (annotated image)
+Tag sizes: floor tags `tag_size` (0.20 m black square); pallet leg tags (ids >= `pallet_tag_min_id`) `pallet_tag_size`."""
 import json
 import cv2
 import numpy as np
@@ -17,13 +19,15 @@ class TagDetector(Node):
     def __init__(self):
         super().__init__('tag_detector')
         self.size = self.declare_parameter('tag_size', 0.20).value
+        self.pallet_min_id = self.declare_parameter('pallet_tag_min_id', 401).value   # pallet leg tags: smaller
+        self.pallet_size = self.declare_parameter('pallet_tag_size', 0.10).value
         cams = {'front': 'camera', 'down': 'camera_down'}                 # relative: /<ns>/camera/... in a fleet, /camera/... alone
         self.prefix = self.declare_parameter('frame_prefix', '').value     # 'agv3/' in a fleet: detection frames agv3/det_down_5 ...
         self.dict = cv2.aruco.Dictionary_get(cv2.aruco.DICT_APRILTAG_36h11)
         self.par = cv2.aruco.DetectorParameters_create()
         self.par.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
-        h = self.size / 2
-        self.obj = np.array([[-h, h, 0], [h, h, 0], [h, -h, 0], [-h, -h, 0]], np.float32)
+        square = lambda h: np.array([[-h, h, 0], [h, h, 0], [h, -h, 0], [-h, -h, 0]], np.float32)
+        self.obj, self.obj_pallet = square(self.size / 2), square(self.pallet_size / 2)
         self.K, self.D = {}, {}
         self.tfb = TransformBroadcaster(self)
         self.pub = self.create_publisher(String, 'agv/tag_detections', 10)
@@ -50,7 +54,8 @@ class TagDetector(Node):
         found, tfs = [], []
         if ids is not None:
             for c, i in zip(corners, ids.flatten()):
-                ok, rv, tv, err = cv2.solvePnPGeneric(self.obj, c.reshape(4, 2), self.K[cam], self.D[cam],
+                obj = self.obj_pallet if int(i) >= self.pallet_min_id else self.obj
+                ok, rv, tv, err = cv2.solvePnPGeneric(obj, c.reshape(4, 2), self.K[cam], self.D[cam],
                                                        flags=cv2.SOLVEPNP_IPPE_SQUARE)
                 if not ok:
                     continue
@@ -60,7 +65,8 @@ class TagDetector(Node):
                 if not np.isfinite(T).all() or T[2, 3] <= 0:        # degenerate pose (tag at the image edge): skip
                     continue
                 tfs.append(mat_to_tf(T, m.header.frame_id, f'{self.prefix}det_{cam}_{int(i)}', m.header.stamp))
-                found.append({'id': int(i), 'range': float(np.linalg.norm(T[:3, 3])), 'err_px': float(err[0])})
+                found.append({'id': int(i), 'range': float(np.linalg.norm(T[:3, 3])), 'err_px': float(err[0]),
+                              'xyz': [round(float(v), 3) for v in T[:3, 3]]})
         if tfs:
             self.tfb.sendTransform(tfs)
             self.pub.publish(String(data=json.dumps(

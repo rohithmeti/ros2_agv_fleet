@@ -29,6 +29,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/battery_state.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
+#include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/float64.hpp>
 #include <std_msgs/msg/int32.hpp>
 #include <std_msgs/msg/int32_multi_array.hpp>
@@ -39,6 +40,8 @@
 #include <fms_msgs/msg/robot_state.hpp>
 #include <fms_msgs/msg/task.hpp>
 #include <fms_msgs/msg/task_assignment.hpp>
+#include <fms_msgs/msg/jack_event.hpp>
+#include <fms_msgs/msg/pallet_states.hpp>
 #include <fms_msgs/msg/task_state.hpp>
 #include <fms_msgs/msg/traffic_assignment.hpp>
 #include <fms_msgs/msg/traffic_checkpoint.hpp>
@@ -103,6 +106,7 @@ public:
     traffic_radius_ = declare_parameter<double>("traffic_radius", 0.45);  // [m] footprint circle for path conflicts
     reroute_after_ = declare_parameter<double>("reroute_after", 12.0);  // [s] waiting for the same tag this long -> re-route
     lookahead_ = declare_parameter<int>("traffic_lookahead", 4);        // ask for this many tags ahead (smooth driving)
+    pallet_keep_out_ = declare_parameter<double>("pallet_keep_out", 1.3); // [m] carrying: stay this far from standing pallets
 
     g_ = fms_common::load_tag_graph(map_file);
     if (!g_.robot_dock.count(name_)) {
@@ -122,6 +126,26 @@ public:
     bid_pub_ = create_publisher<fms_msgs::msg::BidProposal>("/fms/bid_proposal", 10);
     state_pub_ = create_publisher<fms_msgs::msg::RobotState>("/fms/robot_state", 10);
     task_pub_ = create_publisher<TaskState>("/fms/task_state", rclcpp::QoS(50).reliable());
+    jack_event_pub_ = create_publisher<fms_msgs::msg::JackEvent>("/fms/jack_event", rclcpp::QoS(20).reliable());
+    under_pallet_pub_ = create_publisher<std_msgs::msg::Bool>("agv/under_pallet", 10);
+    // pallet leg tags seen by this robot's front camera (the pallet's identity, checked by the registry at pick-up)
+    subs_.push_back(create_subscription<std_msgs::msg::String>("agv/tag_detections", 10,
+      [this](std_msgs::msg::String::ConstSharedPtr m) {
+        try {
+          const auto j = nlohmann::json::parse(m->data);
+          if (j.value("cam", "") != "front") {return;}
+          for (const auto & t : j["tags"]) {
+            const int id = t.value("id", -1);
+            if (id >= pallet_tag_min_id_) {leg_seen_[id] = now();}
+          }
+        } catch (const std::exception &) {}
+      }));
+    // tags with a pallet standing on them: a robot carrying a pallet must not drive through them
+    subs_.push_back(create_subscription<fms_msgs::msg::PalletStates>("/fms/pallets",
+      rclcpp::QoS(1).reliable().transient_local(), [this](fms_msgs::msg::PalletStates::ConstSharedPtr m) {
+        pallet_tags_.clear();
+        for (const auto & p : m->pallets) {if (p.tag >= 0) {pallet_tags_.insert(p.tag);}}
+      }));
     if (jack_) {
       jack_pub_ = create_publisher<std_msgs::msg::Float64>("jack/cmd", 10);
       subs_.push_back(create_subscription<sensor_msgs::msg::JointState>("joint_states", rclcpp::SensorDataQoS().keep_last(1),
@@ -396,6 +420,14 @@ private:
     if (!have_pose_) {
       return;
     }
+    // standing centred under a pallet (e.g. right after putting it down): the safety stop then ignores the ring of its
+    // legs, so the robot can turn on the spot and drive out
+    if (tag_now_ >= 0) {
+      const auto & c = g_.xy[g_.wp(tag_now_)];
+      std_msgs::msg::Bool u;
+      u.data = pallet_tags_.count(tag_now_) && std::hypot(c.x() - x_, c.y() - y_) < 0.10;
+      under_pallet_pub_->publish(u);
+    }
     if (!active_) {
       if (traffic_on() && tag_now_ >= 0 && (tr_.path.empty() || tr_.path.size() == 1)) {
         hold(tag_now_);                               // parked: others must not drive over this tag
@@ -465,10 +497,41 @@ private:
         break;
     }
     if (done) {
+      if (st.jack()) {                                  // tell the pallet registry: picked up / put down here
+        fms_msgs::msg::JackEvent e;
+        e.stamp = now();
+        e.robot = name_;
+        e.task_id = a.job.task.id;
+        e.tag = tag_now_;
+        e.event = st.kind == Step::LIFT ? fms_msgs::msg::JackEvent::LIFTED : fms_msgs::msg::JackEvent::LOWERED;
+        for (const auto & [id, t] : leg_seen_) {
+          if ((now() - t).seconds() < 20.0) {e.seen_tags.push_back(id);}
+        }
+        jack_event_pub_->publish(e);
+        carrying_ = st.kind == Step::LIFT;
+      }
       ++a.k;
       a.goal_sent = false;
       a.step_start = now();
     }
+  }
+
+  // tags to keep out of a route: every tag with a pallet standing on it, except the goal. A carried pallet would hit it;
+  // an empty robot could drive under it, but then it would reach its own pallet from the side, not through the open
+  // front with the leg tags (the pallet's identity check needs to see them)
+  std::set<int> no_go(int target) const
+  {
+    std::set<int> s;
+    for (int t : pallet_tags_) {if (t != target) {s.insert(t);}}
+    if (carrying_) {               // a carried pallet (0.82 m) must not brush past a standing one: keep 1.3 m from them
+      for (std::size_t w = 0; w < g_.xy.size(); ++w) {
+        const int t = g_.tag(w);
+        for (int p : pallet_tags_) {
+          if (t != target && p != target && (g_.xy[w] - g_.xy[g_.wp(p)]).norm() < pallet_keep_out_) {s.insert(t);}
+        }
+      }
+    }
+    return s;
   }
 
   // ------------------------------------------------------------------ traffic (reservations at the traffic scheduler)
@@ -533,7 +596,7 @@ private:
   {
     if (!a.goal_sent) {                                // plan and reserve the path
       tr_.reroutes = 0;
-      auto path = g_.shortest_path(tag_now_, target);
+      auto path = g_.shortest_path(tag_now_, target, no_go(target));
       if (path.empty()) {
         fail_active("no path from tag " + std::to_string(tag_now_) + " to " + std::to_string(target));
         return false;
@@ -559,11 +622,26 @@ private:
       a.goal_sent = false;
       return true;
     }
+    // a pallet was put down on the way (or the robot picked one up) after this path was planned: plan around it now
+    {
+      const auto avoid = no_go(target);
+      for (std::size_t i = tr_.reached + 1; i + 1 < tr_.path.size(); ++i) {
+        if (avoid.count(tr_.path[i])) {
+          auto path = g_.shortest_path(tr_.path[tr_.reached], target, avoid);
+          if (!path.empty()) {
+            RCLCPP_WARN(get_logger(), "a pallet now stands near tag %d on my path: re-planning (%zu tags)", tr_.path[i], path.size());
+            reserve(path, true);
+          }
+          return true;
+        }
+      }
+    }
     const bool waiting = tr_.granted <= tr_.reached && tr_.reached + 1 < tr_.path.size();
     mode_ = waiting ? "WAIT_TRAFFIC" : nav_state_ == "BLOCKED" ? "BLOCKED" : nav_state_ == "LOST" ? "LOST" : "MOVING";
     // waiting for the same tag too long: re-route around the tags other robots stand on (and the one we wait for)
     if (waiting && (now() - tr_.since).seconds() > reroute_after_ + 3.0 * robot_index() && tr_.reroutes < 3) {
-      std::set<int> avoid{tr_.path[tr_.reached + 1]};
+      std::set<int> avoid = no_go(target);
+      avoid.insert(tr_.path[tr_.reached + 1]);
       for (const auto & [n, t] : others_) {if (t >= 0) {avoid.insert(t);}}
       auto path = g_.shortest_path(tr_.path[tr_.reached], target, avoid);
       tr_.reroutes++;
@@ -714,6 +792,7 @@ private:
     s.goal_tag = active_ && active_->k < active_->steps.size() && active_->steps[active_->k].kind == Step::GOTO ?
       active_->steps[active_->k].tag : -1;
     s.battery_soc = soc_;
+    s.jack_height = jack_ && have_jack_ ? jack_pos_ : 0.0;
     s.active_task = active_ ? active_->job.task.id : "";
     for (const auto & j : queue_) {s.queue.push_back(j.task.id);}
     state_pub_->publish(s);
@@ -731,6 +810,7 @@ private:
   bool use_traffic_ = true;
   double traffic_radius_ = 0.45, reroute_after_ = 12.0;
   int lookahead_ = 4;
+  double pallet_keep_out_ = 1.3;
   struct Traffic
   {
     uint64_t rid = 0;
@@ -747,6 +827,10 @@ private:
     std::chrono::system_clock::now().time_since_epoch()).count());
   rclcpp::Time last_reannounce_{0, 0, RCL_ROS_TIME};
   std::map<std::string, int> others_;                 // other robots -> the tag they are at
+  std::set<int> pallet_tags_;                         // tags with a standing pallet (from the pallet registry)
+  bool carrying_ = false;                             // jack up with a pallet (between LIFT and LOWER)
+  std::map<int, rclcpp::Time> leg_seen_;              // pallet leg tag id -> last time the front camera saw it
+  int pallet_tag_min_id_ = 401;
 
   double x_ = 0, y_ = 0, yaw_ = 0, soc_ = 1.0;
   int tag_now_ = -1, nav_goal_ = -1;
@@ -760,6 +844,8 @@ private:
   rclcpp::Publisher<fms_msgs::msg::TrafficReservation>::SharedPtr res_pub_;
   rclcpp::Publisher<TrafficCheckpoint>::SharedPtr cp_pub_;
   rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr jack_pub_;
+  rclcpp::Publisher<fms_msgs::msg::JackEvent>::SharedPtr jack_event_pub_;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr under_pallet_pub_;
   rclcpp::Publisher<fms_msgs::msg::BidProposal>::SharedPtr bid_pub_;
   rclcpp::Publisher<fms_msgs::msg::RobotState>::SharedPtr state_pub_;
   rclcpp::Publisher<TaskState>::SharedPtr task_pub_;

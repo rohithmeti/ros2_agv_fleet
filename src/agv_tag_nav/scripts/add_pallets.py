@@ -5,6 +5,8 @@
                  --textures ../my_bot_description/models/agv_tags/materials/textures
                  --model ../my_bot_description/models/agv_pallet   --at 119 125 15
 
+--config  a pallets.yaml (agv_fleet/config/pallets.yaml): list of {name, tag, approach_yaw (optional), drop (optional)};
+          used instead of --at. The usual way: python3 src/agv_fleet/scripts/place_pallets.py (reads that file).
 --at    floor tags the pallets stand over (centred on the tag). A dead-end tag needs nothing more: the pallet faces its
         only lane. Otherwise give the driving direction of the approaching robot: TAG:YAW_DEG (0 = robot drives +x).
 --model also writes the pallet as a model of its own (model://agv_pallet, leg tags 401 + 402) for tests.
@@ -137,7 +139,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--tag-map'); ap.add_argument('--world', action='append', default=[]); ap.add_argument('--textures'); ap.add_argument('--model')
     ap.add_argument('--at', nargs='*', default=[], metavar='TAG[:YAW_DEG]')
+    ap.add_argument('--config', help='pallets.yaml: [{name, tag, approach_yaw, drop}, ...]')
     a = ap.parse_args()
+    # (name, tag, yaw_deg or '', default drop tag or None) for every pallet
+    if a.config:
+        specs = [(str(p['name']), int(p['tag']), '' if p.get('approach_yaw') is None else str(p['approach_yaw']), p.get('drop'))
+                 for p in yaml.safe_load(open(a.config))['pallets']]
+    else:
+        specs = [(f'pallet_{k}', int(t.partition(':')[0]), t.partition(':')[2], None) for k, t in enumerate(a.at, start=1)]
     if a.model:
         os.makedirs(a.model, exist_ok=True)
         sdf, mass = pallet_model('agv_pallet', FIRST_TAG_ID, FIRST_TAG_ID + 1, ind='  ')
@@ -151,9 +160,9 @@ def main():
     m = yaml.safe_load(open(a.tag_map)); m.pop('pallets', None)
     N = m['nodes']; E = [(e['from'], e['to']) for e in m['edges']]
     items, block, ids = {}, f'\n    {BEGIN}\n', []
-    for k, spec in enumerate(a.at, start=1):
-        tag, _, yaw_deg = spec.partition(':'); tag = int(tag)
+    for k, (name, tag, yaw_deg, drop) in enumerate(specs, start=1):
         if tag not in N: sys.exit(f'tag {tag} is not in the tag map')
+        if drop is not None and int(drop) not in N: sys.exit(f'{name}: drop tag {drop} is not in the tag map')
         x, y = N[tag]['x'], N[tag]['y']
         nb = [v if u == tag else u for u, v in E if tag in (u, v)]
         if yaw_deg: yaw = math.radians(float(yaw_deg))
@@ -163,8 +172,9 @@ def main():
         gap, lane = min((seg_dist(p, (N[u]['x'], N[u]['y']), (N[v]['x'], N[v]['y'])), (u, v)) for p in leg_points(x, y, yaw) for u, v in passing)
         if gap < LANE_CLEAR: sys.exit(f'pallet over tag {tag}: a leg is {gap:.2f} m from lane {lane} (< {LANE_CLEAR}) - nothing written')
         left, right = FIRST_TAG_ID + 2 * (k - 1), FIRST_TAG_ID + 2 * (k - 1) + 1
-        name = f'pallet_{k}'; ids += [left, right]
+        ids += [left, right]
         items[name] = {'tag': tag, 'x': x, 'y': y, 'yaw': round(yaw, 4), 'leg_tags': [left, right]}
+        if drop is not None: items[name]['drop'] = int(drop)
         block += pallet_model(name, left, right, pose=f'{x} {y} 0 0 0 {yaw:.5f}')[0]
         print(f'{name}: over tag {tag} at ({x}, {y}), robot drives in with yaw {math.degrees(yaw):.0f} deg, leg tags {left} (left) {right} (right); nearest passing lane {lane}: {gap:.2f} m from a leg')
     clash = set(ids) & set(N)

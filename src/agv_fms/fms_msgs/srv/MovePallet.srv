@@ -1,0 +1,8 @@
+# Move a pallet to a tag: the registry checks it (pallet standing, target free) and sends a delivery task.
+string pallet
+int32 to_tag         # -1 = its default drop place
+string robot         # '' = auction among all robots
+---
+bool accepted
+string task_id
+string message

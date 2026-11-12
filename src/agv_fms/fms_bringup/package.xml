@@ -13,6 +13,8 @@
   <exec_depend>agv_fleet</exec_depend>
   <exec_depend>agv_tag_nav</exec_depend>
   <exec_depend>fms_dashboard</exec_depend>
+  <exec_depend>fms_pallet_registry</exec_depend>
+  <exec_depend>fms_traffic_manager</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>

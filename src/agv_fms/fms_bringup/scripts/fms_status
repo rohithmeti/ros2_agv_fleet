@@ -5,8 +5,8 @@
 import sys
 import time
 import rclpy
-from rclpy.qos import QoSProfile, ReliabilityPolicy
-from fms_msgs.msg import RobotState, TaskState
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from fms_msgs.msg import PalletStates, RobotState, TaskState
 
 STATUS = ['QUEUED', 'BIDDING', 'ASSIGNED', 'ACTIVE', 'COMPLETED', 'FAILED', 'CANCELLED']
 
@@ -15,11 +15,13 @@ def main():
     once = '--once' in sys.argv
     rclpy.init()
     node = rclpy.create_node('fms_status')
-    robots, events = {}, []
+    robots, events, pallets = {}, [], [None]
     node.create_subscription(RobotState, '/fms/robot_state', lambda m: robots.__setitem__(m.name, m), 10)
     node.create_subscription(TaskState, '/fms/task_state',
                              lambda m: events.append(f'{m.task_id:10s} {m.robot or "-":6s} {STATUS[m.status]:9s} {m.detail}'),
                              QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE))
+    node.create_subscription(PalletStates, '/fms/pallets', lambda m: pallets.__setitem__(0, m),
+                             QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     try:
         while rclpy.ok():
             t0 = time.time()
@@ -27,10 +29,18 @@ def main():
                 rclpy.spin_once(node, timeout_sec=0.1)
             if not once:
                 print('\033[2J\033[H', end='')
-            print(f'{"robot":6s} {"mode":9s} {"tag":>4s} {"goal":>4s} {"battery":>7s}  {"task":12s} queue')
+            print(f'{"robot":6s} {"mode":12s} {"tag":>4s} {"goal":>4s} {"battery":>7s} {"jack":>6s}  {"task":14s} queue')
             for n in sorted(robots):
                 r = robots[n]
-                print(f'{n:6s} {r.mode:9s} {r.tag:4d} {r.goal_tag:4d} {100 * r.battery_soc:6.1f}%  {r.active_task or "-":12s} {" ".join(r.queue)}')
+                print(f'{n:6s} {r.mode:12s} {r.tag:4d} {r.goal_tag:4d} {100 * r.battery_soc:6.1f}% {1000 * r.jack_height:4.0f}mm'
+                      f'  {r.active_task or "-":14s} {" ".join(r.queue)}')
+            if pallets[0] is not None:
+                print(f'\n{"pallet":9s} {"where":16s} {"home":>4s} {"drop":>4s} {"leg tags":9s} {"move task":16s} last seen')
+                for p in pallets[0].pallets:
+                    where = f'carried by {p.carried_by}' if p.carried_by else f'on tag {p.tag}'
+                    seen = f'{p.last_seen_by} at ({p.seen_x:.1f}, {p.seen_y:.1f})' if p.last_seen_by else '-'
+                    print(f'{p.name:9s} {where:16s} {p.home_tag:4d} {p.default_drop if p.default_drop >= 0 else "-":>4} '
+                          f'{"/".join(map(str, p.leg_tags)):9s} {p.pending_task or "-":16s} {seen}')
             print('\nlatest task events:')
             for e in events[-12:]:
                 print('  ' + e)

@@ -12,7 +12,8 @@ src/
 └── agv_fleet/                 THIS package: the fleet
     ├── config/
     │   ├── fleet.yaml               world, tag map, sensor settings, jack on/off, list of robots
-    │   └── charging_stations.yaml   5 stations: pose, owner robot, dock tag
+    │   ├── charging_stations.yaml   5 stations: pose, owner robot, dock tag
+    │   └── pallets.yaml             the pallets: home tag, approach direction, default drop place
     ├── robots/
     │   ├── agv1/  agv1.urdf.xacro  agv1.urdf  robot.yaml  nav_params.yaml  agv1.launch.py
     │   ├── agv2/  ...
@@ -23,9 +24,13 @@ src/
     │   ├── fleet.launch.py          EVERYTHING: world + all robots + all navigation stacks + RViz
     │   ├── fleet_sim.launch.py      world + all robots (no navigation)
     │   ├── fleet_nav.launch.py      navigation for all robots (simulator already running)
-    │   └── robot.launch.py          ONE robot (used by every robots/<name>/<name>.launch.py)
-    ├── rviz/fleet.rviz              all robots, their routes, the tag graph, one goal button per robot
-    └── scripts/make_fleet.py        writes robots/<name>/ from config/
+    │   ├── robot.launch.py          ONE robot (used by every robots/<name>/<name>.launch.py)
+    │   ├── tag_map.launch.py        the shared tag map alone
+    │   └── rviz.launch.py           RViz (view:=showcase: lidar, TF, cameras)
+    ├── rviz/                        fleet.rviz, fleet_showcase.rviz
+    └── scripts/
+        ├── make_fleet.py            writes robots/<name>/ from config/
+        └── place_pallets.py         puts the pallets of config/pallets.yaml into the world and the tag map
 ```
 
 ## One robot's folder (`robots/agv3/`)
@@ -63,14 +68,12 @@ the e-stop button in front of it. `jack: false` + `make_fleet.py` gives the robo
 lidar on top again. Details and measurements: top-level README, section 4.1.
 
 ## Pallets
-Three pallets (`pallet_1 .. pallet_3`: an EPAL 6 half pallet, 800 x 600 mm, on a carrier with four legs) stand over the
-dead-end tags **119, 125 and 15**. A robot drives to the tag (it fits between the legs from any side: 0.74 m free,
-its safety corridor is 0.615 m), lifts (`jack/cmd` 0.06: the legs come 35 mm off the floor), carries the pallet to
-another tag and lowers it there. The pallet is held by friction only. Its two front legs carry AprilTags (401/402,
-403/404, 405/406), which the front camera sees from about 2.2 m (`agv3/det_front_401`; their distance reads twice too
-far, because the detector expects 0.20 m tags). They are listed under `pallets:` in the tag map and made by
-`src/agv_tag_nav/scripts/add_pallets.py`. A carried pallet is 0.82 m wide: wider than the robot, and the planner does
-not know it. Details and measurements: top-level README, sections 4.1 (wheels) and 4.2 (pallets).
+Six pallets (an EPAL 6 half pallet, 800 x 600 mm, on a stand with four legs) are defined in **`config/pallets.yaml`**:
+pallet_1..pallet_5 on tags 271, 272, 273, 274, 276 (default drop places 191, 193, 195, 197, 199) and pallet_6 on tag 7. Change that file
+and run `python3 scripts/place_pallets.py` (then rebuild): it writes them into the world and the tag map
+(`pallets:`) with their two leg AprilTags (401...). A robot drives under a pallet from any side (0.74 m free between the
+legs, its safety corridor is 0.615 m), lifts it 35 mm off the floor (`jack/cmd` 0.06), carries it and lowers it; the pallet
+is held by friction only. The fleet manager's pallet registry tracks them (top-level README, section 6.4).
 
 ## Topics and frames (per robot, e.g. agv3)
 | | |

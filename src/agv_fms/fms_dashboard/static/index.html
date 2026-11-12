@@ -50,6 +50,8 @@ input, select { background: #0f1419; border: 1px solid var(--line); color: var(-
 input[type=checkbox] { width: auto; }
 .btn { background: var(--accent); color: #06121f; border: 0; border-radius: 7px; padding: 7px 14px; font-weight: 650; cursor: pointer; font: inherit; font-weight: 650; }
 .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+.ptable td, .ptable th { padding: 3px 6px; font-size: 12px; } .ptable input { width: 64px; padding: 3px 6px; }
+.ptable button { padding: 2px 8px; font-size: 11px; background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; cursor: pointer; }
 .hint { color: var(--muted); font-size: 11px; margin-top: 8px; min-height: 16px; }
 .bottom { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; }
 #auctions { overflow: auto; height: 268px; }
@@ -102,12 +104,12 @@ tr.nobid td { color: #6d7884; }
   <div class="col">
     <section class="card">
       <h2>Robots</h2>
-      <table><thead><tr><th>Robot</th><th>Mode</th><th>Battery</th><th>Tag → goal</th><th>Task</th><th>Queue</th></tr></thead><tbody id="robots"></tbody></table>
+      <table><thead><tr><th>Robot</th><th>Mode</th><th>Battery</th><th>Tag → goal</th><th>Jack</th><th>Task</th><th>Queue</th></tr></thead><tbody id="robots"></tbody></table>
     </section>
 
     <section class="card">
       <h2>Tasks</h2>
-      <div class="tabs"><button class="tab on" data-tab="single">Single task</button><button class="tab" data-tab="gen">Task generator</button></div>
+      <div class="tabs"><button class="tab on" data-tab="single">Single task</button><button class="tab" data-tab="gen">Task generator</button><button class="tab" data-tab="pallet">Pallets</button></div>
       <div id="tab-single" class="formrow">
         <div class="seg" id="types">
           <button data-t="delivery" class="on">Delivery</button><button data-t="patrol">Patrol</button>
@@ -134,6 +136,14 @@ tr.nobid td { color: #6d7884; }
         </div>
         <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="gstart">Start generator</button><button class="btn ghost" id="gstop">Stop</button></div>
         <div class="hint" id="ghint">Random deliveries / patrols between storage tags (more than 6 m apart). Same seed = same task list.</div>
+      </div>
+      <div id="tab-pallet" class="formrow" style="display:none">
+        <table class="ptable"><thead><tr><th>Pallet</th><th>Where</th><th>Home</th><th>Move to</th><th></th><th>Leg tags</th><th>Last seen</th></tr></thead><tbody id="pallets"></tbody></table>
+        <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+          <button class="btn" id="pall">Move all to "Move to"</button><button class="btn ghost" id="phome">All back home</button>
+          <label style="flex-direction:row;align-items:center;gap:6px;margin-left:auto">one every <input id="pint" type="number" value="15" min="1" style="width:60px"> s</label>
+        </div>
+        <div class="hint" id="phint">"Move to" starts as the default drop place (agv_fleet config/pallets.yaml); type a tag or click one on the map.</div>
       </div>
     </section>
   </div>
@@ -193,6 +203,16 @@ function draw() {
   const W = cv.width, H = cv.height;
   if (!layer || layer.width !== W || layer.height !== H) layer = staticLayer();
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.drawImage(layer, 0, 0); ctx.restore();
+  // pallets: 0.82 m square stands; a carried one rides on its robot
+  if (STATE && STATE.pallets) for (const p of STATE.pallets) {
+    let x = p.x, y = p.y, yaw = 0;
+    const s = p.carried_by && shown[p.carried_by]; if (s) { x = s.x; y = s.y; yaw = s.yaw; }
+    const [u, v] = sx(x, y), k = view.s * 0.82;
+    ctx.save(); ctx.translate(u, v); ctx.rotate(Math.PI / 2 - yaw); ctx.globalAlpha = p.carried_by ? 0.75 : 0.55;
+    ctx.fillStyle = '#b8894f'; ctx.strokeStyle = '#f2c98a'; ctx.lineWidth = 1.5;
+    ctx.fillRect(-k / 2, -k / 2, k, k); ctx.strokeRect(-k / 2, -k / 2, k, k); ctx.restore();
+    ctx.fillStyle = '#f2c98a'; ctx.font = '600 10px Inter, system-ui'; ctx.fillText(p.name.replace('pallet_', 'P'), u + k / 2 + 2, v + 3);
+  }
   // selected tags
   for (const [inp, c] of [['tagA', '#4aa3ff'], ['tagB', '#a98bff']]) {
     const p = MAP.nodes[$(inp).value]; if (!p) continue;
@@ -231,6 +251,9 @@ cv.addEventListener('click', e => {
   let best = null, bd = 1e9;
   for (const [id, p] of Object.entries(MAP.nodes)) { const [a, b] = sx(...p); const d = Math.hypot(a - u, b - v); if (d < bd) { bd = d; best = id; } }
   if (bd > 14) return;
+  if ($('tab-pallet').style.display !== 'none' && palletInput) {      // Pallets tab: the click sets the focused "Move to"
+    palletInput.value = best; $('maphint').textContent = `tag ${best}`; return;
+  }
   const two = type === 'delivery' || type === 'patrol';
   if (!two || !$('tagA').value || ($('tagA').value && $('tagB').value)) { $('tagA').value = best; if (two) $('tagB').value = ''; }
   else $('tagB').value = best;
@@ -250,7 +273,7 @@ function setType(t) {
 document.querySelectorAll('#types button').forEach(b => b.onclick = () => setType(b.dataset.t));
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
-  $('tab-single').style.display = b.dataset.tab === 'single' ? '' : 'none'; $('tab-gen').style.display = b.dataset.tab === 'gen' ? '' : 'none';
+  for (const t of ['single', 'gen', 'pallet']) $('tab-' + t).style.display = b.dataset.tab === t ? '' : 'none';
 });
 async function post(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -289,6 +312,7 @@ function setCams(m) {
   for (const r of MAP.robots) {
     const img = $('cam-' + r); if (!img) continue;
     img.onload = img.onerror = () => { if (camMode !== 'off') setTimeout(() => img.src = `/snap/${r}/${camMode}?t=${Date.now()}`, 220); };
+    img.style.visibility = m === 'off' ? 'hidden' : 'visible';             // off: an empty dark tile, no broken image
     img.src = m === 'off' ? '' : `/snap/${r}/${m}?t=${Date.now()}`;
     $('cl-' + r).textContent = m === 'off' ? 'off' : m + ' camera';
   }
@@ -309,6 +333,7 @@ function render(S) {
     <td><span class="badge b-${r.mode}">${r.mode}</span></td>
     <td><span class="batt"><i style="width:${(100 * r.battery).toFixed(0)}%;background:${battColour(r.battery)}"></i></span>${(100 * r.battery).toFixed(0)}%</td>
     <td>${r.tag ?? '—'}${r.goal_tag > 0 ? ' → ' + r.goal_tag : ''}</td>
+    <td>${jackText(r, S.pallets || [])}</td>
     <td>${esc(r.task) || '<span class="muted">—</span>'}</td>
     <td class="muted">${(r.queue || []).map(esc).join(', ') || '—'}</td></tr>`).join('');
   for (const r of S.robots) if (r.x !== undefined) target[r.name] = { x: r.x, y: r.y, yaw: r.yaw };
@@ -354,10 +379,45 @@ function closeLog() { logPart = null; $('logbox').style.display = 'none'; }
 $('startall').onclick = () => sys('start', 'all');
 $('stopall').onclick = () => sys('stop', 'all');
 
+// ---------------------------------------------------------------- pallets
+let palletInput = null;                          // the "Move to" field a map click fills
+function jackText(r, pallets) {
+  const p = pallets.find(q => q.carried_by === r.name);
+  if (p) return `<b style="color:#f2c98a">${p.name}</b>`;
+  return r.jack > 0.005 ? `up ${(1000 * r.jack).toFixed(0)} mm` : '<span class="muted">down</span>';
+}
+function renderPallets(P) {
+  const body = $('pallets');
+  if (body.dataset.names !== P.map(p => p.name).join()) {            // rows are built once: typed targets stay
+    body.dataset.names = P.map(p => p.name).join();
+    body.innerHTML = P.map(p => `<tr><td><b>${esc(p.name)}</b></td><td id="pw-${p.name}"></td><td>${p.home}</td>
+      <td><input id="pt-${p.name}" type="number" value="${p.drop >= 0 ? p.drop : ''}" placeholder="tag"></td>
+      <td><button onclick="movePallet('${p.name}')">Move</button></td><td class="muted">${p.legs.join(' / ')}</td><td id="ps-${p.name}" class="muted"></td></tr>`).join('');
+    for (const p of P) $('pt-' + p.name).onfocus = e => palletInput = e.target;
+  }
+  for (const p of P) {
+    $('pw-' + p.name).innerHTML = p.carried_by ? `<b style="color:#f2c98a">on ${esc(p.carried_by)}</b>` :
+      `tag ${p.tag}` + (p.task ? ` <span class="muted">(${esc(p.task)})</span>` : '');
+    $('ps-' + p.name).textContent = p.seen_by ? `${p.seen_by} at (${p.seen_xy[0].toFixed(1)}, ${p.seen_xy[1].toFixed(1)})` : '—';
+  }
+}
+async function movePallet(name) {
+  const to = $('pt-' + name).value;
+  if (to === '') return $('phint').textContent = `${name}: type a tag or click one on the map`;
+  const r = await post('/api/pallet/move', { pallet: name, to_tag: +to });
+  $('phint').textContent = r.ok ? `${name}: ${r.task_id} sent - auction follows` : `${name}: ${r.message}`;
+}
+$('pall').onclick = async () => {
+  const targets = {}; for (const p of (STATE.pallets || [])) { const v = $('pt-' + p.name).value; if (v !== '') targets[p.name] = +v; }
+  const r = await post('/api/pallet/all', { targets, interval_s: +$('pint').value });
+  $('phint').textContent = r.message;
+};
+$('phome').onclick = async () => { const r = await post('/api/pallet/all', { to: 'home', interval_s: +$('pint').value }); $('phint').textContent = r.message; };
+
 async function poll() {
   try { const r = await fetch('/api/state'); STATE = await r.json();
     if (PAGE && STATE.page !== PAGE) return location.reload();       // index.html changed: load the new page
-    PAGE = STATE.page; render(STATE); } catch (e) { }
+    PAGE = STATE.page; render(STATE); renderPallets(STATE.pallets || []); } catch (e) { }
   setTimeout(poll, 300);
 }
 (async () => {

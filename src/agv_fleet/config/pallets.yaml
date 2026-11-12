@@ -1,0 +1,17 @@
+# Pallets in the warehouse - the ONE place to change them.
+#   name          pallet name (used everywhere: dashboard, tasks, log)
+#   tag           floor tag the pallet stands over when the simulation starts (its "home")
+#   approach_yaw  direction the robot drives in when it picks the pallet up [deg]: 0 = +x (east), 90 = +y (north),
+#                 180 = west, -90 = south. Not needed when the tag has only one lane (the robot comes from there).
+#   drop          default place for "move to default" in the dashboard / task generator (optional; can be changed there)
+# Keep pallet places at least 2 m apart (a stand is 0.82 m wide: 2 m leaves 1.18 m between two stands); the drop places
+# are one row on y = 12, 4 m or more apart, each with free lanes north and south to drive in and out.
+# Every pallet gets two AprilTags on the legs the robot drives towards (ids from 401, in this order): its identity.
+# After a change:  python3 src/agv_fleet/scripts/place_pallets.py   then   colcon build --symlink-install
+pallets:
+  - {name: pallet_1, tag: 271, approach_yaw: 90, drop: 191}
+  - {name: pallet_2, tag: 272, approach_yaw: 90, drop: 193}
+  - {name: pallet_3, tag: 273, approach_yaw: 90, drop: 195}
+  - {name: pallet_4, tag: 274, approach_yaw: 90, drop: 197}
+  - {name: pallet_5, tag: 276, approach_yaw: 90, drop: 199}
+  - {name: pallet_6, tag: 7, approach_yaw: -90}

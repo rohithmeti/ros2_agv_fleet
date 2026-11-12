@@ -5,17 +5,42 @@
   fms_task patrol A B [--loops 2]
   fms_task goto TAG
   fms_task charge --robot agv2
+  fms_task pallet pallet_3 [TAG] [--robot agv1]      move a pallet (no TAG: to its default drop place); the pallet
+                                                      registry checks it and sends the delivery
 Places are AprilTag ids. Without --robot the fleet bids for it."""
 import argparse
 import sys
 import rclpy
 from fms_msgs.msg import Task
-from fms_msgs.srv import SubmitTask
+from fms_msgs.srv import MovePallet, SubmitTask
 
 TYPES = {'delivery': (Task.DELIVERY, 2), 'patrol': (Task.PATROL, 2), 'goto': (Task.GOTO, 1), 'charge': (Task.CHARGE, 0)}
 
 
+def move_pallet(argv):
+    ap = argparse.ArgumentParser(prog='fms_task pallet')
+    ap.add_argument('pallet')
+    ap.add_argument('tag', type=int, nargs='?', default=-1, help='target tag (default: its default drop place)')
+    ap.add_argument('--robot', default='')
+    a = ap.parse_args(argv)
+    rclpy.init()
+    node = rclpy.create_node('fms_task')
+    cli = node.create_client(MovePallet, '/fms/move_pallet')
+    if not cli.wait_for_service(timeout_sec=5.0):
+        print('pallet registry not running (ros2 launch fms_bringup pallets.launch.py)')
+        return 1
+    fut = cli.call_async(MovePallet.Request(pallet=a.pallet, to_tag=a.tag, robot=a.robot))
+    rclpy.spin_until_future_complete(node, fut, timeout_sec=5.0)
+    r = fut.result()
+    print((f'{r.task_id}: accepted - {r.message}' if r.accepted else f'rejected: {r.message}') if r else 'no answer')
+    rclpy.shutdown()
+    return 0 if r and r.accepted else 1
+
+
 def main():
+    args = rclpy.utilities.remove_ros_args(sys.argv)[1:]
+    if args and args[0] == 'pallet':
+        return move_pallet(args[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('type', choices=TYPES)
     ap.add_argument('tags', type=int, nargs='*')

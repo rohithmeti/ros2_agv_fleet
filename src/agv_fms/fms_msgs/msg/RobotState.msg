@@ -10,3 +10,4 @@ int32 goal_tag         # current navigation goal (-1 none)
 float64 battery_soc    # 0..1
 string active_task
 string[] queue         # task ids waiting, in execution order (automatic charge tasks included)
+float64 jack_height       # [m] lift plate height (0 = down; robots without jack: 0)

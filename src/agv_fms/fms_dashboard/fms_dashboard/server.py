@@ -9,6 +9,8 @@ Open http://localhost:8080 in a browser.
   POST /api/task              {type, tags, loops, wait_s, robot, priority} -> /fms/submit_task
   POST /api/generate          {count, interval_s, seed, delivery, patrol} -> random tasks, one every interval_s
   POST /api/generate/stop
+  POST /api/pallet/move       {"pallet": "pallet_3", "to_tag": 205} (-1 = its default drop) -> /fms/move_pallet
+  POST /api/pallet/all        {"to": "default" | "home", "interval_s": 20, "targets": {"pallet_1": 192, ...}}
   GET  /api/system            the parts of the system: managed by this dashboard or started elsewhere, live status, log tail
   POST /api/system/start      {"id": "nav"} or {"all": true} (in order, each only if it is not already running)
   POST /api/system/stop       {"id": "nav"} or {"all": true} (only parts this dashboard started)
@@ -33,25 +35,26 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 from nav_msgs.msg import Odometry
 
-from fms_msgs.msg import BidNotice, BidProposal, RobotState, Task, TaskAssignment, TaskState
-from fms_msgs.srv import SubmitTask
+from fms_msgs.msg import BidNotice, BidProposal, PalletStates, RobotState, Task, TaskAssignment, TaskState
+from fms_msgs.srv import MovePallet, SubmitTask
 
 TYPES = {Task.DELIVERY: 'delivery', Task.PATROL: 'patrol', Task.CHARGE: 'charge', Task.GOTO: 'goto'}
 TYPE_IDS = {v: k for k, v in TYPES.items()}
 STATUS = ['QUEUED', 'BIDDING', 'ASSIGNED', 'ACTIVE', 'COMPLETED', 'FAILED', 'CANCELLED']
 CAMS = {'front': 'camera/image_raw', 'down': 'camera_down/image_raw'}
-# the parts of the system, in start order (the same launch files as the one-terminal-per-part way, STEP_BY_STEP.md)
+# the parts of the system, in start order (the same launch files as the one-terminal-per-part way, MANUAL_START.md)
 PARTS = [
     ('sim', 'Simulator: warehouse + AGVs', ['ros2', 'launch', 'agv_fleet', 'fleet_sim.launch.py']),
     ('nav', 'Navigation (all AGVs)', ['ros2', 'launch', 'agv_fleet', 'fleet_nav.launch.py']),
     ('traffic', 'Traffic scheduler', ['ros2', 'launch', 'fms_bringup', 'traffic.launch.py']),
     ('adapters', 'Fleet adapters (all AGVs)', ['ros2', 'launch', 'fms_bringup', 'fleet_adapters.launch.py']),
     ('dispatcher', 'Task dispatcher', ['ros2', 'launch', 'fms_bringup', 'dispatcher.launch.py']),
+    ('pallets', 'Pallet registry', ['ros2', 'launch', 'fms_bringup', 'pallets.launch.py']),
     ('rviz', 'RViz (showcase view)', ['ros2', 'launch', 'agv_fleet', 'rviz.launch.py', 'view:=showcase']),
 ]
 LOG_DIR = os.path.expanduser('~/.ros/fms_dashboard')
@@ -103,6 +106,11 @@ class Dashboard(Node):
         for r in self.robots:
             self.create_subscription(String, f'/{r}/agv/status', lambda m, r=r: self.on_nav(r, m), 10)
         self.submit = self.create_client(SubmitTask, '/fms/submit_task')
+        self.move = self.create_client(MovePallet, '/fms/move_pallet')
+        self.pallets = []              # from the pallet registry
+        self.create_subscription(PalletStates, '/fms/pallets', self.on_pallets,
+                                 QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.create_subscription(String, '/fms/pallet_events', self.on_pallet_event, QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE))
         self.odom = {}                 # name -> (x, y, yaw) in its odom frame, latest
         self.offset = {}               # name -> (dx, dy, dyaw): map pose = offset applied to the odom pose
         for r in self.robots:
@@ -132,12 +140,57 @@ class Dashboard(Node):
         with self.lock:
             self.robot_state[m.name] = {'name': m.name, 'mode': m.mode, 'x': m.x, 'y': m.y, 'yaw': m.yaw, 'tag': m.tag,
                                         'goal_tag': m.goal_tag, 'battery': m.battery_soc, 'task': m.active_task,
-                                        'queue': list(m.queue), 'seen': time.time()}
+                                        'queue': list(m.queue), 'seen': time.time(), 'jack': m.jack_height}
+
+    def on_pallets(self, m):
+        with self.lock:
+            self.pallets = [{'name': p.name, 'tag': p.tag, 'carried_by': p.carried_by, 'home': p.home_tag, 'drop': p.default_drop,
+                             'task': p.pending_task, 'x': p.x, 'y': p.y, 'legs': list(p.leg_tags), 'seen_by': p.last_seen_by,
+                             'seen_t': p.last_seen.sec + p.last_seen.nanosec * 1e-9, 'seen_xy': [p.seen_x, p.seen_y]}
+                            for p in m.pallets]
+
+    def on_pallet_event(self, m):
+        try:
+            d = json.loads(m.data)
+        except ValueError:
+            return
+        if d.get('event') in ('picked', 'placed', 'corrected', 'warning', 'rejected', 'move_end'):
+            with self.lock:
+                tag = f' tag {d["tag"]}' if d.get('tag', -1) >= 0 else ''
+                self.event(f'pallet {d["event"]}: {d.get("pallet") or "-"}{tag} {d.get("robot") or ""} - {d.get("detail", "")}')
+
+    def move_pallet(self, name, to_tag):
+        if not self.move.wait_for_service(timeout_sec=2.0):
+            return {'ok': False, 'message': 'pallet registry not running'}
+        fut = self.move.call_async(MovePallet.Request(pallet=name, to_tag=int(to_tag)))
+        t0 = time.time()
+        while not fut.done() and time.time() - t0 < 5.0:
+            time.sleep(0.02)
+        r = fut.result() if fut.done() else None
+        return {'ok': bool(r and r.accepted), 'task_id': r.task_id if r else '', 'message': r.message if r else 'no answer'}
+
+    def move_all(self, d):
+        """every pallet to its default drop (or home, or the targets typed in the page), one every interval_s"""
+        targets = d.get('targets') or {}
+        with self.lock:
+            plan = [(p['name'], int(targets.get(p['name'], p['drop'] if d.get('to') != 'home' else p['home'])))
+                    for p in self.pallets]
+        plan = [(n, t) for n, t in plan if t >= 0]
+
+        def run():
+            for i, (n, t) in enumerate(plan):
+                r = self.move_pallet(n, t)
+                with self.lock:
+                    self.event(f'pallet move {n} -> tag {t}: ' + (r['task_id'] if r['ok'] else 'not sent - ' + r['message']))
+                if i + 1 < len(plan):
+                    time.sleep(float(d.get('interval_s', 15.0)))
+        threading.Thread(target=run, daemon=True).start()
+        return {'ok': True, 'message': f'{len(plan)} pallet moves, one every {float(d.get("interval_s", 15.0)):.0f} s'}
 
     def on_odom(self, robot, m):
         q = m.pose.pose.orientation
         self.odom[robot] = (m.pose.pose.position.x, m.pose.pose.position.y,
-                            math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
+                            math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)), time.time())
 
     def on_nav(self, robot, m):
         try:
@@ -193,7 +246,7 @@ class Dashboard(Node):
         out = {}
         for r in self.robots:
             o, k = self.odom.get(r), self.offset.get(r)
-            if o and k:
+            if o and k and time.time() - o[3] < 3.0:              # no odometry for 3 s: the robot is not running
                 c, s_ = math.cos(k[2]), math.sin(k[2])
                 out[r] = (k[0] + c * o[0] - s_ * o[1], k[1] + s_ * o[0] + c * o[1], o[2] + k[2])
         return out
@@ -208,8 +261,8 @@ class Dashboard(Node):
             robots = []
             for r in self.robots:
                 s = dict(self.robot_state.get(r, {'name': r, 'mode': 'OFFLINE', 'battery': 0.0, 'queue': [], 'task': ''}))
-                if time.time() - s.get('seen', 0) > 5.0:
-                    s['mode'] = 'OFFLINE' if r not in poses else s.get('mode', 'OFFLINE')
+                if time.time() - s.get('seen', 0) > 5.0:              # its fleet adapter is silent
+                    s['mode'] = 'OFFLINE' if r not in poses else 'NO_FMS'
                 if r in poses:
                     s['x'], s['y'], s['yaw'] = poses[r]
                 s['colour'] = self.colours[r]
@@ -220,7 +273,7 @@ class Dashboard(Node):
             tasks = [self.tasks[i] for i in self.order[-60:]][::-1]
             n = {k: sum(1 for t in self.tasks.values() if t['status'] == k) for k in STATUS}
             done = [t for t in self.tasks.values() if t['status'] == 'COMPLETED' and not t['id'].startswith('Charge')]
-            return {'time': time.time(), 'page': self.page_version, 'robots': robots, 'tasks': tasks,
+            return {'time': time.time(), 'page': self.page_version, 'robots': robots, 'tasks': tasks, 'pallets': self.pallets,
                     'events': [[round(a, 1), b] for a, b in self.events[-40:]][::-1],
                     'kpi': {'total': sum(1 for t in self.tasks.values() if not t['id'].startswith('Charge')),
                             'active': n['ACTIVE'] + n['ASSIGNED'] + n['BIDDING'] + n['QUEUED'],
@@ -297,6 +350,7 @@ class Dashboard(Node):
                 'traffic': (has('fms_traffic_manager'), 'running' if has('fms_traffic_manager') else 'not running'),
                 'adapters': (count('fleet_adapter') > 0, f'{count("fleet_adapter")}/{nr} adapters'),
                 'dispatcher': (has('fms_dispatcher'), 'running' if has('fms_dispatcher') else 'not running'),
+                'pallets': (has('fms_pallet_registry'), 'running' if has('fms_pallet_registry') else 'not running'),
                 'rviz': (any(n.startswith('rviz') for n, _ in names), '')}
 
     def system(self):
@@ -365,7 +419,7 @@ class Dashboard(Node):
                 self.start_part('nav')
                 wait_for(lambda: self.live()['nav'][1].startswith(f'{len(self.robots)}/'), 120)
                 time.sleep(10.0)                         # localised on their dock tags
-                for pid in ('traffic', 'adapters', 'dispatcher'):
+                for pid in ('traffic', 'pallets', 'adapters', 'dispatcher'):
                     self.start_part(pid)
                     time.sleep(2.0)
                 with self.lock:
@@ -486,6 +540,10 @@ def make_handler(node, static_dir):
                 if d.get('type') not in TYPE_IDS:
                     return self.send(400, {'ok': False, 'message': 'type must be delivery, patrol, goto or charge'})
                 return self.send(200, node.submit_task(d))
+            if self.path == '/api/pallet/move':
+                return self.send(200, node.move_pallet(d.get('pallet', ''), d.get('to_tag', -1)))
+            if self.path == '/api/pallet/all':
+                return self.send(200, node.move_all(d))
             if self.path == '/api/generate':
                 return self.send(200, node.start_generator(d))
             if self.path == '/api/generate/stop':

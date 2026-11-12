@@ -790,20 +790,43 @@ pallets:
   outer_size: 0.82
   items:
     pallet_1:
-      tag: 119
-      x: -6.0
-      y: 0.75
-      yaw: 3.1416
+      tag: 271
+      x: -10.0
+      y: 24.0
+      yaw: 1.5708
       leg_tags: [401, 402]
+      drop: 191
     pallet_2:
-      tag: 125
-      x: 6.0
-      y: 0.75
-      yaw: 0.0
+      tag: 272
+      x: -8.0
+      y: 24.0
+      yaw: 1.5708
       leg_tags: [403, 404]
+      drop: 193
     pallet_3:
-      tag: 15
-      x: 2.6
-      y: -22.0
-      yaw: -1.5708
+      tag: 273
+      x: -6.0
+      y: 24.0
+      yaw: 1.5708
       leg_tags: [405, 406]
+      drop: 195
+    pallet_4:
+      tag: 274
+      x: -4.0
+      y: 24.0
+      yaw: 1.5708
+      leg_tags: [407, 408]
+      drop: 197
+    pallet_5:
+      tag: 276
+      x: 0.0
+      y: 24.0
+      yaw: 1.5708
+      leg_tags: [409, 410]
+      drop: 199
+    pallet_6:
+      tag: 7
+      x: 10.0
+      y: -23.85
+      yaw: -1.5708
+      leg_tags: [411, 412]

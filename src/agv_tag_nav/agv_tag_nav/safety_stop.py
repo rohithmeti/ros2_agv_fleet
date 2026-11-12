@@ -1,6 +1,6 @@
 """Lidar safety gate between the navigator and the wheels.
 
-In : /cmd_vel_nav (Twist, from the navigator), /scan (LaserScan), TF scan frame -> base
+In : /cmd_vel_nav (Twist, from the navigator), /scan (LaserScan), TF scan frame -> base, /agv/under_pallet (Bool, fleet manager)
 Out: /cmd_vel (filtered), /agv/obstacle (Bool), /agv/safety_viz (footprint + front stop zone for RViz)
 
 Footprint = the robot body rectangle (0.40 x 0.30 m, centred on base_footprint, from the URDF) + padding.
@@ -46,6 +46,10 @@ class SafetyStop(Node):
         self.scan_timeout = p('scan_timeout', 0.5).value
         self.cmd_timeout = p('cmd_timeout', 0.5).value
         self.base = p('base_frame', 'base_footprint').value
+        # standing under a pallet (told by the fleet manager, agv/under_pallet): its four legs are a ring around the robot
+        # centre; scan points in that ring are ignored, so the robot can turn and drive out from under the pallet
+        self.leg_ring = (p('pallet_leg_ring_min', 0.42).value, p('pallet_leg_ring_max', 0.68).value)
+        self.under_pallet_t = None
         self.buf = Buffer()
         self.tfl = TransformListener(self.buf, self, spin_thread=True)
         self.pts = np.zeros((0, 2))
@@ -54,6 +58,8 @@ class SafetyStop(Node):
         self.blocked = False
         self.create_subscription(LaserScan, 'scan', self.on_scan, qos_profile_sensor_data)
         self.create_subscription(Twist, 'cmd_vel_nav', self.on_cmd, 10)
+        self.create_subscription(Bool, 'agv/under_pallet',
+                                 lambda m: setattr(self, 'under_pallet_t', self.get_clock().now() if m.data else None), 10)
         self.out = self.create_publisher(Twist, 'cmd_vel', 10)
         self.obs = self.create_publisher(Bool, 'agv/obstacle', 10)
         self.viz = self.create_publisher(MarkerArray, 'agv/safety_viz', 1)
@@ -70,7 +76,11 @@ class SafetyStop(Node):
         r, a = r[ok], a[ok]
         xyz = np.stack([r * np.cos(a), r * np.sin(a), np.zeros_like(r), np.ones_like(r)])
         q = T @ xyz
-        self.pts = q[:2].T
+        pts = q[:2].T
+        if self.under_pallet_t is not None and (self.get_clock().now() - self.under_pallet_t).nanoseconds * 1e-9 < 1.0:
+            d = np.hypot(pts[:, 0], pts[:, 1])
+            pts = pts[(d < self.leg_ring[0]) | (d > self.leg_ring[1])]
+        self.pts = pts
         self.scan_t = self.get_clock().now()
 
     def on_cmd(self, m):
