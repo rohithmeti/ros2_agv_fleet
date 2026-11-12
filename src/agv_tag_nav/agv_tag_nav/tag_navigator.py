@@ -38,9 +38,12 @@ class TagNavigator(Node):
         default = os.path.join(get_package_share_directory('agv_tag_nav'), 'config', 'tag_map.yaml')
         self.g = TagGraph(p('tag_map_file', default).value)
         self.base, self.map = p('base_frame', 'base_footprint').value, p('map_frame', 'map').value
-        self.vmax, self.wmax = p('v_max', 0.60).value, p('w_max', 1.0).value
+        self.vmax, self.wmax = p('v_max', 0.60).value, p('w_max', 1.4).value
+        # turning on the spot: rad/s per rad of heading error (1.8 brakes at <= 2.5 rad/s^2, the drive's limit: no overshoot)
+        # and the slowest turn speed for the last few degrees
+        self.turn_gain, self.turn_min = p('turn_gain', 1.8).value, p('turn_min_speed', 0.25).value
         self.acc, self.dec = p('accel', 0.5).value, p('decel', 0.4).value          # m/s^2: speed-up ramp, planned braking
-        self.w_acc = p('w_accel', 2.0).value                                         # rad/s^2
+        self.w_acc = p('w_accel', 2.5).value                                         # rad/s^2 (URDF drive limit 2.5)
         self.stop_all = p('stop_at_every_node', False).value
         self.pass_angle = p('pass_angle', 0.17).value               # rad: straight enough to drive over a node without stopping
         self.v_out, self.w_out = 0.0, 0.0
@@ -56,6 +59,7 @@ class TagNavigator(Node):
         self.leg_ids = (p('pallet_tag_min_id', 401).value, p('pallet_tag_max_id', 499).value)
         self.dock_range = p('dock_range', 1.8).value                    # use leg tags closer than this [m]
         self.dock_match = p('dock_match', 0.30).value                   # pallet centre must be this close to the goal tag [m]
+        self.dock_max_skew = math.radians(p('dock_max_skew_deg', 3.0).value)   # pallet axis vs the lane in, at most
         pal = self.g.raw.get('pallets') or {}
         self.pallet_half = float(pal.get('outer_size', 0.82)) / 2 + 0.0035   # leg tag plane -> pallet centre [m]
         self.dock = None                                                # {'tid', 'c': (x, y), 'h': yaw, 'n': samples}
@@ -174,6 +178,9 @@ class TagNavigator(Node):
             if not 0.6 < w < 0.95:                                    # the two leg tags are 0.78 m apart
                 continue
             h = math.atan2(-dx, dy)                                   # pallet +x: into the pallet, normal to the tag line
+            if self.i > 0:                                            # pallets stand square on the lane grid: a few noisy
+                lane = self.lane_dir(self.i - 1, self.i)              # views gave up to 9 deg - keep within dock_max_skew
+                h = lane + max(-self.dock_max_skew, min(self.dock_max_skew, wrap(h - lane)))
             cx = (L.x + R.x) / 2 + self.pallet_half * math.cos(h)
             cy = (L.y + R.y) / 2 + self.pallet_half * math.sin(h)
             if math.hypot(cx - tx, cy - ty) > self.dock_match:
@@ -313,7 +320,8 @@ class TagNavigator(Node):
                     self.turn_blocked_t = None
                 if self.backoff_from is not None and math.hypot(x - self.backoff_from[0], y - self.backoff_from[1]) < self.backoff_max:
                     return self.drive(-0.05, 0.0)
-                return self.drive(0.0, clamp(1.5 * err, self.wmax) if abs(err) > 0.15 else math.copysign(0.15, err))
+                return self.drive(0.0, clamp(self.turn_gain * err, self.wmax) if abs(err) > self.turn_min / self.turn_gain
+                                  else math.copysign(self.turn_min, err))
         if abs(err) > 0.7:
             return self.stop('TURN')
         brake = max(0.0, self.dist_to_stop(d) - self.centre_dist)  # arrive at the centring zone at ~0.12 m/s

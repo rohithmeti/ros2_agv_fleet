@@ -831,7 +831,7 @@ private:
       return true;
     }
     // reserved only a piece of the way (it was stuck and gave the rest back) and that piece is driven: plan the rest
-    if (!tr_.stand && (tr_.path.empty() || tr_.path.back() != target) && tr_.reached + 1 >= tr_.path.size()) {
+    if (!tr_.stand && !stuck_released_ && (tr_.path.empty() || tr_.path.back() != target) && tr_.reached + 1 >= tr_.path.size()) {
       a.goal_sent = false;
       return true;
     }
@@ -887,13 +887,15 @@ private:
           RCLCPP_WARN(get_logger(), "obstacle %.2f m ahead: no other way to tag %d, waiting", obs_d_, target);
         }
       }
-      if (stuck > stuck_release_after_ && !tr_.stand) {
+      if (stuck > stuck_release_after_ && !stuck_released_) {   // once per standstill
         RCLCPP_WARN(get_logger(), "stuck for %.0f s at tag %d: keeping only my lane, the others may pass", stuck, tag_now_);
         stand_here();
         tr_.stand = false;                             // still wants to go on: the route is sent again when it can
+        stuck_released_ = true;
       }
     } else {
       blocked_since_ = -1.0;
+      stuck_released_ = false;
     }
     const bool waiting = tr_.limit <= tr_.reached && tr_.reached + 1 < tr_.path.size();
     mode_ = waiting ? "WAIT_TRAFFIC" : nav_state_ == "BLOCKED" ? "BLOCKED" : nav_state_ == "LOST" ? "LOST" : "MOVING";
@@ -1089,6 +1091,7 @@ private:
   std::map<std::pair<int, int>, double> blocked_lanes_;    // ... on this lane (min, max tag): until (s)
   double traffic_radius_loaded_ = 0.60, follow_gap_ = 1.6, congestion_cost_ = 0.8, obstacle_after_ = 4.0,
     obstacle_ttl_ = 60.0, stuck_release_after_ = 20.0, body_front_ = 0.30;
+  bool stuck_released_ = false;                       // gave the rest of the reservation back in this standstill
   double slip_t_ = -1e9, obs_d_ = -1.0, obs_t_ = -1e9, blocked_since_ = -1.0, last_obstacle_t_ = -1e9, last_replan_t_ = -1e9;
   std::set<int> pallet_tags_;                         // tags with a standing pallet (from the pallet registry)
   bool carrying_ = false;                             // jack up with a pallet (between LIFT and LOWER)

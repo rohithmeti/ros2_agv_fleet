@@ -16,7 +16,7 @@ Footprint = the robot body rectangle (0.40 x 0.30 m, centred on base_footprint, 
  * driving forward : a corridor as wide as the footprint ahead of the nose; length = braking distance
                      (margin + v*latency + v^2/2a). Obstacle inside -> v = 0, inside the slow band -> v scaled down.
  * rotating        : the footprint is swept by the commanded rotation; a scan point in the swept area blocks rotation.
- * speed is capped (max_linear 0.5 m/s, max_angular 1.0 rad/s) so the braking distance stays small
+ * speed is capped (max_linear 0.8 m/s, max_angular 1.4 rad/s; carrying 0.6 rad/s) so the braking distance stays small
  * no scan / no command for a while -> stop (fail-safe).
 """
 import math
@@ -51,7 +51,7 @@ class SafetyStop(Node):
         self.slow_band = p('slow_band', 0.40).value
         self.max_range = p('max_range', 3.0).value
         self.v_cap = p('max_linear', 0.8).value                     # speed caps: Gazebo's keyboard panel can ask for >1.5 m/s,
-        self.w_cap = p('max_angular', 1.0).value                    # whose braking distance (v^2/2a) would exceed 2 m
+        self.w_cap = p('max_angular', 1.4).value                    # whose braking distance (v^2/2a) would exceed 2 m
         self.scan_timeout = p('scan_timeout', 0.5).value
         self.cmd_timeout = p('cmd_timeout', 0.5).value
         self.base = p('base_frame', 'base_footprint').value
@@ -61,9 +61,11 @@ class SafetyStop(Node):
         self.under_pallet_t = None
         self.pallet_half = p('pallet_half', 0.41).value              # carried pallet stand 0.82 m
         self.leg_xy = p('pallet_leg_xy', 0.39).value                 # its leg centres at (+-, +-) this from the robot centre
-        self.leg_mask = p('pallet_leg_mask', 0.09).value             # scan points this close to a leg centre are the leg
-        self.w_cap_loaded = p('max_angular_loaded', 0.4).value
-        self.w_acc_loaded = p('angular_accel_loaded', 0.6).value     # [rad/s^2]
+        # scan points this close to a leg centre are the leg: the lidar sees the leg's near face (2-3 cm off its centre) and a
+        # robot docked 5 deg skewed has its legs 5 cm off the corners; a real slip moves them far more (30 deg: 28 cm)
+        self.leg_mask = p('pallet_leg_mask', 0.13).value
+        self.w_cap_loaded = p('max_angular_loaded', 0.6).value       # [rad/s] (1.0 with hard acceleration slid a pallet)
+        self.w_acc_loaded = p('angular_accel_loaded', 0.8).value     # [rad/s^2]
         self.leg_missing_time = p('leg_missing_time', 0.6).value     # [s] 3 scans at 5 Hz
         self.carry_t, self.slip, self.w_prev, self.legs_seen_t = None, False, 0.0, None
         self.buf = Buffer()

@@ -6,7 +6,7 @@ dispatcher:
 robot:                         # every AGV (same model): used by its fleet adapter (prediction) and battery simulator
   v_max: 0.6                   # [m/s]   must match agv_tag_nav tag_navigator v_max
   a_max: 0.4                   # [m/s^2]
-  w_max: 1.0                   # [rad/s]
+  w_max: 1.4                   # [rad/s]   must match agv_tag_nav tag_navigator w_max (turning on the spot)
   alpha_max: 2.0               # [rad/s^2]
   footprint_radius: 0.40       # [m] circle around the 0.60 x 0.515 m body
   vicinity_radius: 0.55        # [m]
