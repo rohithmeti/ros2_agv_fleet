@@ -6,7 +6,9 @@ scheduler** keeps them out of each other's way, and they **pick up and place pal
 carry AprilTags too, so the system knows which pallet a robot picked up and logs where every pallet goes. A web
 **dashboard** starts everything and runs the fleet from the browser.
 
-**Demo video (2 min):** [docs/media/agv_fleet_demo.mp4](docs/media/agv_fleet_demo.mp4) - Start all from the dashboard, pallet pick and place by five AGVs (auction, traffic scheduler, lift, carry, drop), seen in the dashboard, RViz and Gazebo.
+**Demo video (2 min):** https://github.com/user-attachments/assets/0668b547-984d-4532-8f1e-f2692a0672ef
+
+ - Start all from the dashboard, pallet pick and place by five AGVs (auction, traffic scheduler, lift, carry, drop), seen in the dashboard, RViz and Gazebo.
 
 ![The five AGVs on their dock tags in front of their charging stations (Gazebo)](docs/media/fleet_charging_stations.png)
 *The five AGVs (agv1-agv5) on their dock tags in front of their charging stations, in Gazebo.*
