@@ -12,7 +12,11 @@ Footprint = the robot body rectangle (0.40 x 0.30 m, centred on base_footprint, 
 """
 import math
 import numpy as np
+import signal
+
 import rclpy
+import rclpy.executors
+import rclpy.signals
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
@@ -43,7 +47,7 @@ class SafetyStop(Node):
         self.cmd_timeout = p('cmd_timeout', 0.5).value
         self.base = p('base_frame', 'base_footprint').value
         self.buf = Buffer()
-        TransformListener(self.buf, self, spin_thread=True)
+        self.tfl = TransformListener(self.buf, self, spin_thread=True)
         self.pts = np.zeros((0, 2))
         self.scan_t = None
         self.cmd, self.cmd_t = Twist(), None
@@ -146,6 +150,25 @@ class SafetyStop(Node):
         self.viz.publish(ma)
 
 
+def _interrupt(*_):
+    raise KeyboardInterrupt
+
+
 def main():
-    rclpy.init()
-    rclpy.spin(SafetyStop())
+    # handle Ctrl+C / SIGTERM ourselves, so the context is still valid for the final stop command below
+    rclpy.init(signal_handler_options=rclpy.signals.SignalHandlerOptions.NO)
+    signal.signal(signal.SIGINT, _interrupt)
+    signal.signal(signal.SIGTERM, _interrupt)
+    node = SafetyStop()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
+    finally:
+        # Gazebo's diff drive (and many motor drivers) keep the last command: on exit, stop the wheels explicitly,
+        # otherwise a robot stopped mid-drive keeps driving blind
+        for _ in range(3):
+            node.out.publish(Twist())
+        node.tfl.executor.shutdown()                     # stop the TF thread before the context goes away
+        node.destroy_node()
+        rclpy.try_shutdown()

@@ -5,7 +5,7 @@
     * base_footprint root frame (stack uses it), base_link stays at floor level
     * inertial origins moved to the geometry (rails/panels/top cover were at floor level), inertia tensors from shapes
     * side panels get collision (body was hollow to the physics)
-    * casters get near-zero friction, drive wheels high friction
+    * casters without friction, drive wheels high friction (wheels and casters: parts/wheels.xacro)
     * added: diff-drive + joint-state plugins (wheel separation 0.47, radius 0.10), lidar, front camera (lens face,
       35 deg down), DOWN camera under the plate centre (140 deg), optical frames
   Frames/topics are the same as the first robot: lidar_1, camera_front_optical_frame, camera_down_optical_frame,
@@ -41,6 +41,8 @@
   <xacro:property name="number" value="$(arg number)"/>
   <xacro:arg name="jack" default="false"/>
   <xacro:property name="jack" value="${'$(arg jack)'.lower() == 'true'}"/>
+  <xacro:arg name="casters" default="fixed"/>    <!-- fixed: casters as one rigid part with a frictionless ball contact; swivel: real swivel + wheel joints (parts/wheels.xacro) -->
+  <xacro:property name="caster_swivel" value="${'$(arg casters)' == 'swivel'}"/>
 
   <material name="aluminium"><color rgba="0.68 0.72 0.76 1"/></material>
   <material name="dark_panel"><color rgba="$(arg body_rgba)"/></material>
@@ -124,38 +126,14 @@
   <!-- with a jack the button stands on the cover strip in front of the lift plate (plate edge x = 0.20) -->
   <joint name="emergency_stop_joint" type="fixed"><parent link="base_link"/><child link="emergency_stop_link"/><origin xyz="${0.245 if jack else 0.20} 0.14 ${cover_top}"/></joint>
 
-  <!-- ===== drive wheels: spin axis = y, so iyy is the large inertia ===== -->
-  <xacro:macro name="drive_wheel" params="side y">
-    <link name="${side}_drive_wheel">
-      <inertial><mass value="2.0"/>
-        <inertia ixx="${2.0*(3*wheel_r*wheel_r+wheel_w*wheel_w)/12}" ixy="0" ixz="0" iyy="${0.5*2.0*wheel_r*wheel_r}" iyz="0" izz="${2.0*(3*wheel_r*wheel_r+wheel_w*wheel_w)/12}"/>
-      </inertial>
-      <visual><origin rpy="${pi/2} 0 0"/><geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry><material name="rubber"/></visual>
-      <collision><origin rpy="${pi/2} 0 0"/><geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry></collision>
-    </link>
-    <joint name="${side}_drive_joint" type="continuous">
-      <parent link="base_link"/><child link="${side}_drive_wheel"/>
-      <origin xyz="0 ${y} ${wheel_r}"/><axis xyz="0 1 0"/>
-      <limit effort="80" velocity="20"/><dynamics damping="0.05" friction="0.02"/>
-    </joint>
-  </xacro:macro>
+  <!-- ===== wheels (parts/wheels.xacro): two drive wheels + four swivel casters (63 mm wheel) under the plate corners ===== -->
+  <xacro:include filename="$(find my_bot_description)/urdf/parts/wheels.xacro"/>
   <xacro:drive_wheel side="left"  y="${wheel_y}"/>
   <xacro:drive_wheel side="right" y="${-wheel_y}"/>
-
-  <!-- ===== four ball casters (low friction in the gazebo section) ===== -->
-  <xacro:macro name="caster" params="name x y">
-    <link name="${name}">
-      <inertial><mass value="0.35"/><inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0003"/></inertial>
-      <visual><geometry><sphere radius="0.045"/></geometry><material name="aluminium"/></visual>
-      <visual><origin xyz="0 0 0.04"/><geometry><cylinder radius="0.035" length="0.03"/></geometry><material name="sensor"/></visual>
-      <collision><geometry><sphere radius="0.045"/></geometry></collision>
-    </link>
-    <joint name="${name}_joint" type="fixed"><parent link="base_link"/><child link="${name}"/><origin xyz="${x} ${y} 0.045"/></joint>
-  </xacro:macro>
-  <xacro:caster name="caster_front_left"  x="0.235"  y="0.16"/>
-  <xacro:caster name="caster_front_right" x="0.235"  y="-0.16"/>
-  <xacro:caster name="caster_rear_left"   x="-0.235" y="0.16"/>
-  <xacro:caster name="caster_rear_right"  x="-0.235" y="-0.16"/>
+  <xacro:caster name="caster_front_left"  x="0.235"  y="0.16"  swivel="${caster_swivel}"/>
+  <xacro:caster name="caster_front_right" x="0.235"  y="-0.16" swivel="${caster_swivel}"/>
+  <xacro:caster name="caster_rear_left"   x="-0.235" y="0.16"  swivel="${caster_swivel}"/>
+  <xacro:caster name="caster_rear_right"  x="-0.235" y="-0.16" swivel="${caster_swivel}"/>
 
   <!-- ===== sensors. Camera link origin = lens, +x = viewing direction (Gazebo); optical frame z forward, x right, y down ===== -->
   <xacro:macro name="camera" params="name xyz rpy">
@@ -218,12 +196,13 @@
     <!-- joint position = lift height [m], working range 0 .. jack_stroke.
          The physics engine (DART) switches a velocity drive OFF while its joint is past a position or velocity limit,
          and under gravity a plate lying on its lower stop never gets back inside. So the limits are kept away from
-         normal operation: end stops 10 mm outside the working range, a velocity limit far above the drive speed
+         normal operation: end stops outside the working range (30 mm below: the plate may sag a little before the
+         controller takes over after spawning, and must never reach the stop), a velocity limit far above the drive speed
          (the speed is set by the controller plugin below) and a drive force that no load in the simulation
          reaches (5000 N). -->
     <joint name="lift_joint" type="prismatic">
       <parent link="base_link"/><child link="lift_plate"/><origin xyz="0 0 0"/><axis xyz="0 0 1"/>
-      <limit lower="-0.01" upper="${jack_stroke + 0.01}" effort="5000" velocity="1.0"/>
+      <limit lower="-0.03" upper="${jack_stroke + 0.01}" effort="5000" velocity="1.0"/>
     </joint>
   </xacro:if>
 
@@ -287,18 +266,13 @@
         <joint_name>lift_joint</joint_name>
         <topic>${tp}/jack/cmd</topic>
         <use_velocity_commands>true</use_velocity_commands>
+        <initial_position>0.0</initial_position>   <!-- hold the plate down from the first step -->
+        <p_gain>10.0</p_gain>                      <!-- 1 mm error -> 10 mm/s back (capped at jack_speed) -->
         <cmd_max>${jack_speed}</cmd_max>
         <cmd_min>${-jack_speed}</cmd_min>
       </plugin>
     </xacro:if>
   </gazebo>
-
-  <gazebo reference="caster_front_left"><mu1>0.001</mu1><mu2>0.001</mu2></gazebo>
-  <gazebo reference="caster_front_right"><mu1>0.001</mu1><mu2>0.001</mu2></gazebo>
-  <gazebo reference="caster_rear_left"><mu1>0.001</mu1><mu2>0.001</mu2></gazebo>
-  <gazebo reference="caster_rear_right"><mu1>0.001</mu1><mu2>0.001</mu2></gazebo>
-  <gazebo reference="left_drive_wheel"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
-  <gazebo reference="right_drive_wheel"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
 
   <gazebo reference="lidar_1">
     <sensor name="lidar" type="gpu_lidar">

@@ -12,7 +12,7 @@ source ~/ros2_agv/install/setup.bash
 |---|---|---|
 | T1 | simulator: warehouse + 5 AGVs | `ros2 launch agv_fleet fleet_sim.launch.py` |
 | T2 | navigation of all AGVs | `ros2 launch agv_fleet fleet_nav.launch.py` |
-| T3 | traffic scheduler | `ros2 launch fms_bringup traffic.launch.py` *(being connected to the adapters, see below)* |
+| T3 | traffic scheduler | `ros2 launch fms_bringup traffic.launch.py` |
 | T4 | fleet adapters of all AGVs | `ros2 launch fms_bringup fleet_adapters.launch.py` |
 | T5 | task dispatcher (auctions) | `ros2 launch fms_bringup dispatcher.launch.py` |
 | T6 | task generator | `ros2 run fms_bringup fms_task_generator --count 10 --interval 20` |
@@ -31,7 +31,7 @@ source ~/ros2_agv/install/setup.bash
                                                    ▲ /fms/bid_notice, /fms/task_assignment   │ /fms/bid_proposal, /fms/robot_state
                                                    │                                          ▼
  T5  dispatcher: one auction per task, best bid wins                    ◄── /fms/submit_task ◄── T6 task generator
- T3  traffic scheduler: grants each AGV the lanes/tags it may drive next   (next step)
+ T3  traffic scheduler: grants each AGV the lanes/tags it may drive next (reservations)
 ```
 Each layer only needs the layers above it in this list: the AGVs drive without the fleet manager (RViz buttons or
 `ros2 topic pub --once /agv3/agv/goal_node std_msgs/msg/Int32 "{data: 1}"`), and the fleet manager parts can be stopped
@@ -69,10 +69,10 @@ the robot, e.g. `[agv3.tag_localizer]`.
 ```bash
 ros2 launch fms_bringup traffic.launch.py
 ```
-Hosts the core's blockade moderator: every AGV reserves its path (the tags it will drive over), the scheduler grants each
-one the part of its path it may drive now, so that two AGVs never use the same lane or tag at the same time. It prints each
-reservation and every change of the granted ranges. **Status:** the scheduler runs; the fleet adapters are being connected
-to it - until then the AGVs avoid each other only with their lidar safety stop.
+Hosts the core's blockade moderator: every AGV reserves its path (the tags it will drive over); the scheduler grants each
+one the part it may drive now, so that two AGVs never use the same lane or tag at the same time (a robot waits at a tag,
+e.g. `WAIT_TRAFFIC`, until the other has passed). It prints each reservation and every change of the granted ranges.
+Start it before the fleet adapters; without it the adapters drive plain goals (lidar safety stop only).
 
 ## T4 - fleet adapters
 ```bash

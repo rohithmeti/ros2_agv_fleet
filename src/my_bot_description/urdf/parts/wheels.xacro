@@ -1,0 +1,75 @@
+<?xml version="1.0"?>
+<!--
+  Wheels of the AGV: the two drive wheels and the four swivel casters.
+  Looks   = meshes (models/agv_parts/meshes/*.dae, written by scripts/make_part_meshes.py).
+  Physics = simple shapes, chosen by measurement (README section 4.1):
+    drive wheel  a cylinder of the wheel's size for bumping into things, and a 4 mm contact band of the full radius in the
+                 middle of the tread (the cylinder is 1 mm smaller, so only the band touches the floor). A wide cylinder
+                 touches the floor on its inner edge: the track is then 0.425 m instead of 0.47 m and the odometry
+                 under-reads every turn by 9 %.
+    caster       fixed (default): one rigid part, a ball without friction at the wheel's place - no drag, no kick.
+                 swivel: fork turning about z + wheel turning about y, wheel with friction - it really swivels and
+                 rolls (8 more joints per robot; small kicks when the casters flip over after a change of direction).
+  Uses the properties wheel_r, wheel_w, plate_z, plate_t of the robot file.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:property name="mesh_dir" value="package://my_bot_description/models/agv_parts/meshes"/>
+  <xacro:property name="contact_w" value="0.004"/>
+  <!-- caster: 63 mm wheel, 87.5 mm high (= underside of the chassis plate), 25 mm trail. Same numbers as make_part_meshes.py -->
+  <xacro:property name="caster_r" value="0.0315"/>
+  <xacro:property name="caster_trail" value="0.025"/>
+  <xacro:property name="caster_h" value="${plate_z - plate_t/2}"/>
+  <xacro:property name="caster_wheel_xyz" value="${-caster_trail} 0 ${caster_r - caster_h}"/>   <!-- wheel centre from the mount -->
+
+  <!-- ===== drive wheel: spin axis = y, so iyy is the large inertia (solid cylinder r = wheel_r, width = wheel_w, 2 kg) ===== -->
+  <xacro:macro name="drive_wheel" params="side y">
+    <link name="${side}_drive_wheel">
+      <inertial><mass value="2.0"/>
+        <inertia ixx="${2.0*(3*wheel_r*wheel_r+wheel_w*wheel_w)/12}" ixy="0" ixz="0" iyy="${0.5*2.0*wheel_r*wheel_r}" iyz="0" izz="${2.0*(3*wheel_r*wheel_r+wheel_w*wheel_w)/12}"/>
+      </inertial>
+      <visual><geometry><mesh filename="${mesh_dir}/drive_wheel.dae"/></geometry></visual>
+      <collision><origin rpy="${pi/2} 0 0"/><geometry><cylinder radius="${wheel_r}" length="${contact_w}"/></geometry></collision>
+      <collision><origin rpy="${pi/2} 0 0"/><geometry><cylinder radius="${wheel_r - 0.001}" length="${wheel_w}"/></geometry></collision>
+    </link>
+    <joint name="${side}_drive_joint" type="continuous">
+      <parent link="base_link"/><child link="${side}_drive_wheel"/>
+      <origin xyz="0 ${y} ${wheel_r}"/><axis xyz="0 1 0"/>
+      <limit effort="80" velocity="20"/><dynamics damping="0.05" friction="0.02"/>
+    </joint>
+    <gazebo reference="${side}_drive_wheel"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  </xacro:macro>
+
+  <!-- ===== caster under the chassis plate at (x, y); 0.35 kg in total either way ===== -->
+  <xacro:macro name="caster" params="name x y swivel:=false">
+    <joint name="${name}_joint" type="fixed"><parent link="base_link"/><child link="${name}"/><origin xyz="${x} ${y} ${caster_h}"/></joint>
+    <xacro:unless value="${swivel}">
+      <link name="${name}">
+        <inertial><origin xyz="${-caster_trail/2} 0 ${-caster_h/2}"/><mass value="0.35"/><inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0002"/></inertial>
+        <visual><geometry><mesh filename="${mesh_dir}/caster_mount.dae"/></geometry></visual>
+        <visual><geometry><mesh filename="${mesh_dir}/caster_fork.dae"/></geometry></visual>
+        <visual><origin xyz="${caster_wheel_xyz}"/><geometry><mesh filename="${mesh_dir}/caster_wheel.dae"/></geometry></visual>
+        <collision><origin xyz="${caster_wheel_xyz}"/><geometry><sphere radius="${caster_r}"/></geometry></collision>
+      </link>
+      <gazebo reference="${name}"><mu1>0.0</mu1><mu2>0.0</mu2></gazebo>
+    </xacro:unless>
+    <xacro:if value="${swivel}">
+      <link name="${name}">
+        <inertial><origin xyz="0 0 -0.006"/><mass value="0.10"/><inertia ixx="0.00003" ixy="0" ixz="0" iyy="0.00004" iyz="0" izz="0.00006"/></inertial>
+        <visual><geometry><mesh filename="${mesh_dir}/caster_mount.dae"/></geometry></visual>
+      </link>
+      <link name="${name}_fork">
+        <inertial><origin xyz="${-caster_trail/2} 0 -0.035"/><mass value="0.12"/><inertia ixx="0.00006" ixy="0" ixz="0" iyy="0.00007" iyz="0" izz="0.00004"/></inertial>
+        <visual><geometry><mesh filename="${mesh_dir}/caster_fork.dae"/></geometry></visual>
+      </link>
+      <joint name="${name}_swivel" type="continuous"><parent link="${name}"/><child link="${name}_fork"/><axis xyz="0 0 1"/><dynamics damping="0.002" friction="0.0"/></joint>
+      <link name="${name}_wheel">
+        <inertial><mass value="0.13"/><inertia ixx="0.00004" ixy="0" ixz="0" iyy="0.000065" iyz="0" izz="0.00004"/></inertial>
+        <visual><geometry><mesh filename="${mesh_dir}/caster_wheel.dae"/></geometry></visual>
+        <collision><geometry><sphere radius="${caster_r}"/></geometry></collision>
+      </link>
+      <joint name="${name}_axle" type="continuous"><parent link="${name}_fork"/><child link="${name}_wheel"/>
+        <origin xyz="${caster_wheel_xyz}"/><axis xyz="0 1 0"/><dynamics damping="0.0005" friction="0.0"/></joint>
+      <gazebo reference="${name}_wheel"><mu1>0.8</mu1><mu2>0.8</mu2></gazebo>
+    </xacro:if>
+  </xacro:macro>
+</robot>

@@ -782,3 +782,28 @@ docks:
     agv2: {tag: 302, station: charging_station_2}
     agv3: {tag: 303, station: charging_station_3}
     agv4: {tag: 304, station: charging_station_4}
+pallets:
+  leg_tag_size: 0.1
+  leg_tag_height: 0.095
+  lift_pad_height: 0.29
+  free_width: 0.74
+  outer_size: 0.82
+  items:
+    pallet_1:
+      tag: 119
+      x: -6.0
+      y: 0.75
+      yaw: 3.1416
+      leg_tags: [401, 402]
+    pallet_2:
+      tag: 125
+      x: 6.0
+      y: 0.75
+      yaw: 0.0
+      leg_tags: [403, 404]
+    pallet_3:
+      tag: 15
+      x: 2.6
+      y: -22.0
+      yaw: -1.5708
+      leg_tags: [405, 406]

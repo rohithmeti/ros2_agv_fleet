@@ -16,6 +16,7 @@
 //               (agv/route_cmd, extended while driving), reports every tag reached (/fms/traffic/checkpoint) and, at the
 //               goal, keeps holding that one tag. Waiting too long (a parked robot, a gridlock) -> re-route around the
 //               tags other robots stand on. Without a scheduler it falls back to a plain goal (agv/goal_node).
+#include <algorithm>
 #include <deque>
 #include <set>
 #include <memory>
@@ -101,6 +102,7 @@ public:
     use_traffic_ = declare_parameter<bool>("use_traffic", true);        // drive by reservations when the scheduler runs
     traffic_radius_ = declare_parameter<double>("traffic_radius", 0.45);  // [m] footprint circle for path conflicts
     reroute_after_ = declare_parameter<double>("reroute_after", 12.0);  // [s] waiting for the same tag this long -> re-route
+    lookahead_ = declare_parameter<int>("traffic_lookahead", 4);        // ask for this many tags ahead (smooth driving)
 
     g_ = fms_common::load_tag_graph(map_file);
     if (!g_.robot_dock.count(name_)) {
@@ -475,7 +477,12 @@ private:
   // Reserve `path` (tag ids, path[0] = where the robot is). A new reservation replaces the old one.
   void reserve(const std::vector<int> & path, bool want_to_go)
   {
-    tr_ = Traffic{++rid_, path, 0, 0, 0, now(), tr_.reroutes};
+    const int reroutes = tr_.reroutes;
+    tr_ = Traffic{};
+    tr_.rid = ++rid_;
+    tr_.path = path;
+    tr_.since = now();
+    tr_.reroutes = reroutes;
     fms_msgs::msg::TrafficReservation m;
     m.robot = name_;
     m.reservation_id = tr_.rid;
@@ -483,8 +490,23 @@ private:
     m.radius = traffic_radius_;
     res_pub_->publish(m);
     checkpoint(0, TrafficCheckpoint::REACHED);
-    if (want_to_go && path.size() > 1) {
-      checkpoint(0, TrafficCheckpoint::READY);
+    if (want_to_go) {
+      ask_ahead();
+    }
+  }
+
+  // "ready" up to `lookahead_` tags ahead: the moderator grants as far as that is free of conflicts (ready(k) asks
+  // for the path up to tag k+1), so the robot drives on without stopping at every tag
+  void ask_ahead()
+  {
+    if (tr_.path.size() < 2) {
+      return;
+    }
+    const std::size_t k = std::min(tr_.reached + static_cast<std::size_t>(lookahead_) - 1, tr_.path.size() - 2);
+    if (!tr_.asked || k > tr_.ready) {
+      tr_.ready = k;
+      tr_.asked = true;
+      checkpoint(k, TrafficCheckpoint::READY);
     }
   }
 
@@ -528,6 +550,13 @@ private:
     if (there && (tr_.path.size() == 1 || (nav_state_ == "ARRIVED" && nav_goal_ == target))) {
       done = true;
       hold(target);
+      return true;
+    }
+    // the navigator forgot the route (restarted) or the robot is not where the reservation says: plan again from here
+    const bool off_path = std::find(tr_.path.begin(), tr_.path.end(), tag_now_) == tr_.path.end();
+    if ((nav_state_ == "IDLE" || off_path) && tr_.granted > tr_.reached && (now() - tr_.since).seconds() > 5.0) {
+      RCLCPP_WARN(get_logger(), "navigator idle / robot off its reserved path at tag %d: planning again", tag_now_);
+      a.goal_sent = false;
       return true;
     }
     const bool waiting = tr_.granted <= tr_.reached && tr_.reached + 1 < tr_.path.size();
@@ -605,9 +634,7 @@ private:
       tr_.reached = k;
       tr_.since = now();
       checkpoint(k, TrafficCheckpoint::REACHED);
-      if (k + 1 < tr_.path.size()) {
-        checkpoint(k, TrafficCheckpoint::READY);
-      }
+      ask_ahead();
     }
   }
 
@@ -703,15 +730,21 @@ private:
   int charger_tag_ = -1;
   bool use_traffic_ = true;
   double traffic_radius_ = 0.45, reroute_after_ = 12.0;
+  int lookahead_ = 4;
   struct Traffic
   {
     uint64_t rid = 0;
     std::vector<int> path;            // reserved tags, path[0] = where the robot was when it reserved
     std::size_t reached = 0, granted = 0, sent = 0;   // indices into path
+    std::size_t ready = 0;                             // furthest checkpoint reported READY
+    bool asked = false;
     rclcpp::Time since{0, 0, RCL_ROS_TIME};          // last progress or grant
     int reroutes = 0;
   } tr_;
-  uint64_t rid_ = 0;
+  // reservation ids must keep increasing even when this adapter restarts (the scheduler ignores older ids),
+  // so they start at the wall-clock time in ms
+  uint64_t rid_ = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+    std::chrono::system_clock::now().time_since_epoch()).count());
   rclcpp::Time last_reannounce_{0, 0, RCL_ROS_TIME};
   std::map<std::string, int> others_;                 // other robots -> the tag they are at
 

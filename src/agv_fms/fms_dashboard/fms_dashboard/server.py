@@ -109,6 +109,7 @@ class Dashboard(Node):
             self.create_subscription(Odometry, f'/{r}/odom', lambda m, r=r: self.on_odom(r, m), qos_profile_sensor_data)
 
         self.procs = {}                # part id -> Popen started by this dashboard
+        self.stopped_at = {}           # part id -> when this dashboard stopped it
         self.starting = False
         os.makedirs(LOG_DIR, exist_ok=True)
         self.cams = {}                 # (robot, cam) -> {'sub', 'jpeg', 'stamp', 'last_use', 'frame'}
@@ -315,7 +316,9 @@ class Dashboard(Node):
         if cmd is None:
             return {'ok': False, 'message': f'unknown part {pid}'}
         p = self.procs.get(pid)
-        if (p is not None and p.poll() is None) or self.live()[pid][0]:
+        # the ROS graph keeps listing stopped nodes for a while: right after our own stop, trust the process list
+        recently_stopped = time.time() - self.stopped_at.get(pid, 0.0) < 20.0
+        if (p is not None and p.poll() is None) or (self.live()[pid][0] and not recently_stopped):
             return {'ok': True, 'message': f'{pid} already running'}
         log = open(os.path.join(LOG_DIR, f'{pid}.log'), 'w')
         self.procs[pid] = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -339,6 +342,7 @@ class Dashboard(Node):
             except subprocess.TimeoutExpired:
                 continue
         self.procs.pop(pid, None)                         # stopped on purpose: shown as 'stopped', not as a crash
+        self.stopped_at[pid] = time.time()
         with self.lock:
             self.event(f'system: stopped {pid}')
         return {'ok': True, 'message': f'{pid} stopped'}

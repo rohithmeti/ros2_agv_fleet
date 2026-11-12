@@ -92,14 +92,14 @@ ros2 run fms_bringup fms_task delivery 128 57 --wait 3     # pick up at tag 128,
 ros2 run fms_bringup fms_task patrol 99 137 --loops 2
 ```
 Stop: `Ctrl+C` in each terminal. If anything stays alive after a crash: `src/agv_tag_nav/scripts/stop_all.sh`.
-Short command list: [RUN.md](RUN.md) and [START.md](START.md).
+How to launch - from the dashboard, or one part per terminal: **[START.md](START.md)** · what each part does and how to check it: [STEP_BY_STEP.md](STEP_BY_STEP.md).
 
 ---
 
 ## 4. Layer 1 - one AGV with AprilTag navigation
 
 ### 4.1 The robot `agv_01`
-A 0.60 x 0.515 m differential-drive AGV (two 0.20 m drive wheels, four ball casters), 2D lidar at 0.29 m, a **front
+A 0.60 x 0.515 m differential-drive AGV (two 0.20 m drive wheels, four 63 mm swivel casters), 2D lidar at 0.29 m, a **front
 camera** (80 deg) and a **down camera** under the chassis (140 deg, lens 7 cm above the floor). Model:
 `src/my_bot_description/urdf/agv_01.urdf.xacro`, one parametric xacro used by every robot:
 
@@ -111,6 +111,7 @@ camera** (80 deg) and a **down camera** under the chassis (140 deg, lens 7 cm ab
 | `cam_hz`, `front_px`, `down_px` | 30, 800, 640 | camera rate and image sizes |
 | `lidar_hz`, `lidar_samples`, `lidar_range` | 10, 720, 12.0 | lidar rate, points per turn, range |
 | `jack` | `false` | `true`: jacking AGV with a lift plate (below). The fleet uses `true` |
+| `casters` | `fixed` | caster physics: `fixed` or `swivel` (below) |
 
 Gazebo's diff-drive limits acceleration (0.8 m/s^2 up, 1.0 m/s^2 braking, 2.5 rad/s^2), so speed never jumps.
 
@@ -131,6 +132,28 @@ What changes on the robot with a jack:
   tune). Measured: 0 -> 60 mm in 3.0 s, held at 60.00 mm; with a 20 kg box on the plate 4.4 s, the box rose 60 mm and
   stayed on the plate while driving. Do not send values below 0: the plate then parks on its lower end stop and stays
   there until the robot is spawned again (a limit of the physics engine, explained at `lift_joint` in the xacro).
+**Wheels and casters (`urdf/parts/wheels.xacro`).** The looks are meshes (tyre with rim, spokes and wheel nuts; caster
+with mount plate, swivel bearing, fork and wheel), written by `scripts/make_part_meshes.py` into
+`models/agv_parts/meshes/`. The physics uses simple shapes, chosen by a test drive on a flat floor (3 m at 0.6 m/s,
+360 deg on the spot at 1 rad/s, an L course with a reverse; odometry against Gazebo's ground truth, 2026-11-12):
+
+| | turn: odometry error | L course: odometry position error | centre wander in the 360 deg turn |
+|---|---|---|---|
+| before: wheel = one 45 mm wide cylinder, ball casters | -8.8 % (329 of 360 deg) | 92 mm | 0.4 mm |
+| now: 4 mm contact band, casters `fixed` | -0.8 % | 7 mm | 0.05 mm |
+| 4 mm contact band, casters `swivel` | +0.2 % | 6 mm | 2.0 mm |
+
+* **Drive wheel:** a wide cylinder touches the floor on its inner edge, so the real track was 0.425 m and not the 0.47 m
+  the odometry uses. Now a 4 mm band of the full radius in the middle of the tread carries the wheel; a second cylinder
+  of the wheel's full width, 1 mm smaller, is there for bumping into things.
+* **Casters `fixed` (default, used by the fleet):** each caster is one rigid part with a ball without friction at the
+  wheel's place. Nothing to swivel, so nothing drags or kicks; the caster wheels do not turn in the picture.
+* **Casters `swivel`:** a real fork joint and wheel joint per caster (8 more joints per robot). They swivel and roll
+  like the real thing and drive just as straight; when they flip over after a turn or a reverse they push the robot
+  about 2 mm sideways. Tested on the flat floor alone and with a pallet, not in the fleet.
+* In all three: straight-line slip 0.0 %, no roll, pitch or height change (< 0.03 mm), each drive wheel carries
+  78-83 N of the robot's 291 N (150-155 N with a pallet on the jack) - far more than the 0.8 m/s^2 start needs.
+
 The original concept model is kept as `urdf/agv_01_concept.urdf`.
 
 ### 4.2 The warehouse and the tag grid
@@ -140,6 +163,31 @@ plus 15 for the charging area (5 dock tags 301-305 and a "dock spine" 282-291). 
 parallel or perpendicular, never diagonal, never through a rack: **463 lanes**, all usable in both directions.
 The tag table (id -> x, y, yaw, lanes, docks) is `src/agv_tag_nav/config/tag_map_warehouse_ortho.yaml`; the world and the
 table are generated from the same script, so they always agree.
+
+**Pallets.** Three pallets stand over dead-end tags (119, 125, 15), where no other robot passes:
+`pallet_1 .. pallet_3`, written by `src/agv_tag_nav/scripts/add_pallets.py` into the world and listed under `pallets:` in
+the tag table (floor tag, pose, leg tag ids). One pallet = an **EPAL 6 half pallet** (800 x 600 x 144 mm, 9.5 kg: the
+standard size that fits a 0.6 m robot) fixed on a steel carrier with four legs, 26.5 kg together:
+
+| | |
+|---|---|
+| carrier | 0.82 x 0.82 m, legs 40 mm. **Free width between the legs 0.74 m in both directions**: the robot body is 0.515 m, its safety corridor 0.615 m, so 6 cm are left on each side; the legs are 0.52 m from the centre, outside the 0.44 m the padded body sweeps when turning. The robot can enter from any side and turn underneath |
+| lift pad | 0.290 m above the floor: 25 mm above the lowered jack plate (0.265 m); the raised plate (0.325 m) lifts the legs **35 mm** off the floor |
+| leg tags | two AprilTags 36h11, black square **0.10 m**, on the two legs the robot drives towards (ids 401/402, 403/404, 405/406: left/right leg), centre 0.095 m above the floor - below the lidar plane, so the plates are no obstacle |
+
+The pallet is carried by friction alone (plate and pad: friction 1.0), no joint is made. Measured (2026-11-12): driving
+under and turning 90 deg under the pallet does not touch it; lift 35.0 mm, no tilt; 3 m at 0.6 m/s with the drive's full
+acceleration and braking, 360 deg on the spot and an L course with a reverse: the pallet moved **< 0.1 mm** on the plate
+(1.6 mm when picked up 5 cm off centre); lowered, it stands on its legs again and the robot drives away without moving
+it. With the navigation stack in the warehouse: tag 121 -> under pallet_1 (tag 119) -> lift -> turn round and carry it
+to tag 121 -> lower -> drive on to tag 1: no safety stop, 0.8 mm slip.
+The front camera sees both leg tags from 2.25 m down to 0.75 m in every picture (fleet setting 480 px; single robot
+800 px: from 3 m), published by `tag_detector` as `det_front_401` ... The detector takes every tag for a 0.20 m floor
+tag, so the **distance of a leg tag reads twice too far** (direction and angle are right): halve it, or give the
+detector the size per id, when docking on these tags is built. The localiser ignores them (they are not flat on the floor).
+Limits: a carried pallet is wider than the robot (0.82 m; 0.58 m from the centre to a corner when turning), and neither the
+lane planner nor the safety stop knows that - the three places and the lanes to them have the room (1.0 m), not every
+tag in the warehouse has.
 
 ### 4.3 Run one AGV
 ```bash
@@ -394,6 +442,10 @@ and battery next to the prediction made at assignment - the basis for checking a
 * **Drift check against Gazebo's ground truth**:
   `python3 src/agv_tag_nav/scripts/drift_check.py 1 301 --ns agv1` sends agv1 to tag 1 and back home and prints, per leg,
   the time, the route, the estimate-vs-truth error while driving and the stop error. Without goals it only watches.
+* **Pallets**: `python3 src/agv_tag_nav/scripts/add_pallets.py --tag-map <tag map> --world <world.sdf> --textures <textures> --at 119 125 15`
+  puts a pallet over each of these floor tags (replacing the ones it put before) and lists them in the tag map; the
+  design (sizes, heights, tag ids) is at the top of the script. Rebuild afterwards.
+* **Wheel meshes**: `python3 src/my_bot_description/scripts/make_part_meshes.py` (only after changing the wheel design).
 * **Fleet folders**: `python3 src/agv_fleet/scripts/make_fleet.py` (after changing `fleet.yaml` or the stations).
 * **Stop everything**: `src/agv_tag_nav/scripts/stop_all.sh`.
 
@@ -440,9 +492,9 @@ Out and back over 29 m (tag 1 -> 253 -> 1): estimate vs truth mean 0.5 cm, max 4
 ## 12. Repository layout
 ```
 ros2_agv/                              (colcon workspace)
-├── README.md  RUN.md  START.md  LICENSE  .gitignore
+├── README.md  START.md  STEP_BY_STEP.md  RUN.md  LICENSE  .gitignore
 ├── src/
-│   ├── my_bot_description/            the AGV model (urdf/agv_01.urdf.xacro), warehouse worlds, tag textures, single-robot sim launch
+│   ├── my_bot_description/            the AGV model (urdf/agv_01.urdf.xacro + parts/wheels.xacro), wheel meshes and the pallet (models/), warehouse worlds, tag textures, single-robot sim launch
 │   ├── agv_tag_nav/                   AGV navigation: nodes, launch files, tag maps, RViz views, tools (scripts/)
 │   ├── agv_fleet/                     the 5-AGV fleet: config/, robots/agv1..agv5/, launch/, rviz/, scripts/make_fleet.py, README.md
 │   ├── agv_rviz_tools/                RViz plugin: one "agvN goal" button per robot

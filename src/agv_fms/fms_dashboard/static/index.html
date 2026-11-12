@@ -150,7 +150,7 @@ tr.nobid td { color: #6d7884; }
   </div>
 
   <section class="card camrow">
-    <h2>Cameras <span class="right"><span class="seg" id="camall"><button data-c="front" class="on">front</button><button data-c="down">down</button><button data-c="off">off</button></span></span></h2>
+    <h2>Cameras <span class="right"><span class="seg" id="camall"><button data-c="front">front</button><button data-c="down">down</button><button data-c="off" class="on">off</button></span></span></h2>
     <div id="cams"></div>
   </section>
 </main>
@@ -174,20 +174,25 @@ function fit() {
   view = { s, ox: (r.width - (y1 - y0) * s) / 2 - y0 * s, oy: (r.height - (x1 - x0) * s) / 2 - x0 * s };
 }
 const sx = (x, y) => [view.ox + y * view.s, view.oy + x * view.s];
-function draw() {
-  if (!MAP || !view) return setTimeout(() => requestAnimationFrame(draw), 100);
-  const W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
-  ctx.lineWidth = 1.2; ctx.strokeStyle = '#2b3a49';
-  ctx.beginPath();
+let layer = null;                         // the static map (lanes, tags) drawn once per size: only robots are redrawn
+function staticLayer() {
+  const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+  const g = c.getContext('2d'); const dpr = window.devicePixelRatio || 1; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.lineWidth = 1.2; g.strokeStyle = '#2b3a49'; g.beginPath();
   for (const [a, b] of MAP.edges) { const p = MAP.nodes[a], q = MAP.nodes[b]; if (!p || !q) continue;
-    const [u1, v1] = sx(...p), [u2, v2] = sx(...q); ctx.moveTo(u1, v1); ctx.lineTo(u2, v2); }
-  ctx.stroke();
+    const [u1, v1] = sx(...p), [u2, v2] = sx(...q); g.moveTo(u1, v1); g.lineTo(u2, v2); }
+  g.stroke();
   const docks = new Set(Object.values(MAP.docks).map(String));
   for (const [id, p] of Object.entries(MAP.nodes)) {
-    const [u, v] = sx(...p);
-    ctx.fillStyle = docks.has(id) ? '#f5b942' : '#5d7184';
-    ctx.fillRect(u - 2, v - 2, 4, 4);
+    const [u, v] = sx(...p); g.fillStyle = docks.has(id) ? '#f5b942' : '#5d7184'; g.fillRect(u - 2, v - 2, 4, 4);
   }
+  return c;
+}
+function draw() {
+  if (!MAP || !view || document.hidden) return setTimeout(() => requestAnimationFrame(draw), 200);
+  const W = cv.width, H = cv.height;
+  if (!layer || layer.width !== W || layer.height !== H) layer = staticLayer();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.drawImage(layer, 0, 0); ctx.restore();
   // selected tags
   for (const [inp, c] of [['tagA', '#4aa3ff'], ['tagB', '#a98bff']]) {
     const p = MAP.nodes[$(inp).value]; if (!p) continue;
@@ -268,7 +273,7 @@ $('gstart').onclick = async () => {
 $('gstop').onclick = async () => { await post('/api/generate/stop', {}); $('ghint').textContent = 'generator stopped'; };
 
 // ---------------------------------------------------------------- cameras
-let camMode = 'front';
+let camMode = 'off';                       // cameras cost CPU: on with one click
 function buildCams() {
   $('cams').innerHTML = '';
   for (const r of MAP.robots) {

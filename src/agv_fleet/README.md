@@ -6,7 +6,7 @@ navigation parameters and its own launch file. Every robot has its own **topic n
 
 ```
 src/
-├── my_bot_description/        the AGV design (urdf/agv_01.urdf.xacro, one parametric model) + the warehouse worlds + tag textures
+├── my_bot_description/        the AGV design (urdf/agv_01.urdf.xacro, one parametric model) + wheel meshes + pallet + the warehouse worlds + tag textures
 ├── agv_tag_nav/               the navigation programs (tag_detector, tag_localizer, tag_navigator, safety_stop) + tag maps + tools
 ├── agv_rviz_tools/            RViz plugin: the per-robot goal buttons ("agv3 goal")
 └── agv_fleet/                 THIS package: the fleet
@@ -61,6 +61,16 @@ The fleet manager uses it in deliveries (up at the pickup tag, down at the dropo
 the nose of the chassis and sees 183 deg forward (nothing beside or behind the robot), the number is on the plate and
 the e-stop button in front of it. `jack: false` + `make_fleet.py` gives the robots without jack and with the 360 deg
 lidar on top again. Details and measurements: top-level README, section 4.1.
+
+## Pallets
+Three pallets (`pallet_1 .. pallet_3`: an EPAL 6 half pallet, 800 x 600 mm, on a carrier with four legs) stand over the
+dead-end tags **119, 125 and 15**. A robot drives to the tag (it fits between the legs from any side: 0.74 m free,
+its safety corridor is 0.615 m), lifts (`jack/cmd` 0.06: the legs come 35 mm off the floor), carries the pallet to
+another tag and lowers it there. The pallet is held by friction only. Its two front legs carry AprilTags (401/402,
+403/404, 405/406), which the front camera sees from about 2.2 m (`agv3/det_front_401`; their distance reads twice too
+far, because the detector expects 0.20 m tags). They are listed under `pallets:` in the tag map and made by
+`src/agv_tag_nav/scripts/add_pallets.py`. A carried pallet is 0.82 m wide: wider than the robot, and the planner does
+not know it. Details and measurements: top-level README, sections 4.1 (wheels) and 4.2 (pallets).
 
 ## Topics and frames (per robot, e.g. agv3)
 | | |

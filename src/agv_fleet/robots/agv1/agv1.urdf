@@ -385,22 +385,27 @@
     <child link="emergency_stop_link"/>
     <origin xyz="0.245 0.14 0.251"/>
   </joint>
+  <!-- wheel centre from the mount -->
   <link name="left_drive_wheel">
     <inertial>
       <mass value="2.0"/>
       <inertia ixx="0.005337500000000001" ixy="0" ixz="0" iyy="0.010000000000000002" iyz="0" izz="0.005337500000000001"/>
     </inertial>
     <visual>
-      <origin rpy="1.5707963267948966 0 0"/>
       <geometry>
-        <cylinder length="0.045" radius="0.1"/>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/drive_wheel.dae"/>
       </geometry>
-      <material name="rubber"/>
     </visual>
     <collision>
       <origin rpy="1.5707963267948966 0 0"/>
       <geometry>
-        <cylinder length="0.045" radius="0.1"/>
+        <cylinder length="0.004" radius="0.1"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin rpy="1.5707963267948966 0 0"/>
+      <geometry>
+        <cylinder length="0.045" radius="0.099"/>
       </geometry>
     </collision>
   </link>
@@ -412,22 +417,30 @@
     <limit effort="80" velocity="20"/>
     <dynamics damping="0.05" friction="0.02"/>
   </joint>
+  <gazebo reference="left_drive_wheel">
+    <mu1>1.0</mu1>
+    <mu2>1.0</mu2>
+  </gazebo>
   <link name="right_drive_wheel">
     <inertial>
       <mass value="2.0"/>
       <inertia ixx="0.005337500000000001" ixy="0" ixz="0" iyy="0.010000000000000002" iyz="0" izz="0.005337500000000001"/>
     </inertial>
     <visual>
-      <origin rpy="1.5707963267948966 0 0"/>
       <geometry>
-        <cylinder length="0.045" radius="0.1"/>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/drive_wheel.dae"/>
       </geometry>
-      <material name="rubber"/>
     </visual>
     <collision>
       <origin rpy="1.5707963267948966 0 0"/>
       <geometry>
-        <cylinder length="0.045" radius="0.1"/>
+        <cylinder length="0.004" radius="0.1"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin rpy="1.5707963267948966 0 0"/>
+      <geometry>
+        <cylinder length="0.045" radius="0.099"/>
       </geometry>
     </collision>
   </link>
@@ -439,122 +452,162 @@
     <limit effort="80" velocity="20"/>
     <dynamics damping="0.05" friction="0.02"/>
   </joint>
-  <link name="caster_front_left">
-    <inertial>
-      <mass value="0.35"/>
-      <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0003"/>
-    </inertial>
-    <visual>
-      <geometry>
-        <sphere radius="0.045"/>
-      </geometry>
-      <material name="aluminium"/>
-    </visual>
-    <visual>
-      <origin xyz="0 0 0.04"/>
-      <geometry>
-        <cylinder length="0.03" radius="0.035"/>
-      </geometry>
-      <material name="sensor"/>
-    </visual>
-    <collision>
-      <geometry>
-        <sphere radius="0.045"/>
-      </geometry>
-    </collision>
-  </link>
+  <gazebo reference="right_drive_wheel">
+    <mu1>1.0</mu1>
+    <mu2>1.0</mu2>
+  </gazebo>
   <joint name="caster_front_left_joint" type="fixed">
     <parent link="base_link"/>
     <child link="caster_front_left"/>
-    <origin xyz="0.235 0.16 0.045"/>
+    <origin xyz="0.235 0.16 0.0875"/>
   </joint>
-  <link name="caster_front_right">
+  <link name="caster_front_left">
     <inertial>
+      <origin xyz="-0.0125 0 -0.04375"/>
       <mass value="0.35"/>
-      <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0003"/>
+      <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0002"/>
     </inertial>
     <visual>
       <geometry>
-        <sphere radius="0.045"/>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_mount.dae"/>
       </geometry>
-      <material name="aluminium"/>
     </visual>
     <visual>
-      <origin xyz="0 0 0.04"/>
       <geometry>
-        <cylinder length="0.03" radius="0.035"/>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_fork.dae"/>
       </geometry>
-      <material name="sensor"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.025 0 -0.055999999999999994"/>
+      <geometry>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_wheel.dae"/>
+      </geometry>
     </visual>
     <collision>
+      <origin xyz="-0.025 0 -0.055999999999999994"/>
       <geometry>
-        <sphere radius="0.045"/>
+        <sphere radius="0.0315"/>
       </geometry>
     </collision>
   </link>
+  <gazebo reference="caster_front_left">
+    <mu1>0.0</mu1>
+    <mu2>0.0</mu2>
+  </gazebo>
   <joint name="caster_front_right_joint" type="fixed">
     <parent link="base_link"/>
     <child link="caster_front_right"/>
-    <origin xyz="0.235 -0.16 0.045"/>
+    <origin xyz="0.235 -0.16 0.0875"/>
   </joint>
-  <link name="caster_rear_left">
+  <link name="caster_front_right">
     <inertial>
+      <origin xyz="-0.0125 0 -0.04375"/>
       <mass value="0.35"/>
-      <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0003"/>
+      <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0002"/>
     </inertial>
     <visual>
       <geometry>
-        <sphere radius="0.045"/>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_mount.dae"/>
       </geometry>
-      <material name="aluminium"/>
     </visual>
     <visual>
-      <origin xyz="0 0 0.04"/>
       <geometry>
-        <cylinder length="0.03" radius="0.035"/>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_fork.dae"/>
       </geometry>
-      <material name="sensor"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.025 0 -0.055999999999999994"/>
+      <geometry>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_wheel.dae"/>
+      </geometry>
     </visual>
     <collision>
+      <origin xyz="-0.025 0 -0.055999999999999994"/>
       <geometry>
-        <sphere radius="0.045"/>
+        <sphere radius="0.0315"/>
       </geometry>
     </collision>
   </link>
+  <gazebo reference="caster_front_right">
+    <mu1>0.0</mu1>
+    <mu2>0.0</mu2>
+  </gazebo>
   <joint name="caster_rear_left_joint" type="fixed">
     <parent link="base_link"/>
     <child link="caster_rear_left"/>
-    <origin xyz="-0.235 0.16 0.045"/>
+    <origin xyz="-0.235 0.16 0.0875"/>
   </joint>
-  <link name="caster_rear_right">
+  <link name="caster_rear_left">
     <inertial>
+      <origin xyz="-0.0125 0 -0.04375"/>
       <mass value="0.35"/>
-      <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0003"/>
+      <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0002"/>
     </inertial>
     <visual>
       <geometry>
-        <sphere radius="0.045"/>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_mount.dae"/>
       </geometry>
-      <material name="aluminium"/>
     </visual>
     <visual>
-      <origin xyz="0 0 0.04"/>
       <geometry>
-        <cylinder length="0.03" radius="0.035"/>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_fork.dae"/>
       </geometry>
-      <material name="sensor"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.025 0 -0.055999999999999994"/>
+      <geometry>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_wheel.dae"/>
+      </geometry>
     </visual>
     <collision>
+      <origin xyz="-0.025 0 -0.055999999999999994"/>
       <geometry>
-        <sphere radius="0.045"/>
+        <sphere radius="0.0315"/>
       </geometry>
     </collision>
   </link>
+  <gazebo reference="caster_rear_left">
+    <mu1>0.0</mu1>
+    <mu2>0.0</mu2>
+  </gazebo>
   <joint name="caster_rear_right_joint" type="fixed">
     <parent link="base_link"/>
     <child link="caster_rear_right"/>
-    <origin xyz="-0.235 -0.16 0.045"/>
+    <origin xyz="-0.235 -0.16 0.0875"/>
   </joint>
+  <link name="caster_rear_right">
+    <inertial>
+      <origin xyz="-0.0125 0 -0.04375"/>
+      <mass value="0.35"/>
+      <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0002"/>
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_mount.dae"/>
+      </geometry>
+    </visual>
+    <visual>
+      <geometry>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_fork.dae"/>
+      </geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.025 0 -0.055999999999999994"/>
+      <geometry>
+        <mesh filename="package://my_bot_description/models/agv_parts/meshes/caster_wheel.dae"/>
+      </geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.025 0 -0.055999999999999994"/>
+      <geometry>
+        <sphere radius="0.0315"/>
+      </geometry>
+    </collision>
+  </link>
+  <gazebo reference="caster_rear_right">
+    <mu1>0.0</mu1>
+    <mu2>0.0</mu2>
+  </gazebo>
   <link name="camera_front_link">
     <inertial>
       <origin xyz="-0.02 0 0"/>
@@ -708,7 +761,8 @@
   <!-- joint position = lift height [m], working range 0 .. jack_stroke.
          The physics engine (DART) switches a velocity drive OFF while its joint is past a position or velocity limit,
          and under gravity a plate lying on its lower stop never gets back inside. So the limits are kept away from
-         normal operation: end stops 10 mm outside the working range, a velocity limit far above the drive speed
+         normal operation: end stops outside the working range (30 mm below: the plate may sag a little before the
+         controller takes over after spawning, and must never reach the stop), a velocity limit far above the drive speed
          (the speed is set by the controller plugin below) and a drive force that no load in the simulation
          reaches (5000 N). -->
   <joint name="lift_joint" type="prismatic">
@@ -716,7 +770,7 @@
     <child link="lift_plate"/>
     <origin xyz="0 0 0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="5000" lower="-0.01" upper="0.06999999999999999" velocity="1.0"/>
+    <limit effort="5000" lower="-0.03" upper="0.06999999999999999" velocity="1.0"/>
   </joint>
   <link name="number_plate">
     <inertial>
@@ -769,33 +823,13 @@
       <joint_name>lift_joint</joint_name>
       <topic>/agv1/jack/cmd</topic>
       <use_velocity_commands>true</use_velocity_commands>
+      <initial_position>0.0</initial_position>
+      <!-- hold the plate down from the first step -->
+      <p_gain>10.0</p_gain>
+      <!-- 1 mm error -> 10 mm/s back (capped at jack_speed) -->
       <cmd_max>0.02</cmd_max>
       <cmd_min>-0.02</cmd_min>
     </plugin>
-  </gazebo>
-  <gazebo reference="caster_front_left">
-    <mu1>0.001</mu1>
-    <mu2>0.001</mu2>
-  </gazebo>
-  <gazebo reference="caster_front_right">
-    <mu1>0.001</mu1>
-    <mu2>0.001</mu2>
-  </gazebo>
-  <gazebo reference="caster_rear_left">
-    <mu1>0.001</mu1>
-    <mu2>0.001</mu2>
-  </gazebo>
-  <gazebo reference="caster_rear_right">
-    <mu1>0.001</mu1>
-    <mu2>0.001</mu2>
-  </gazebo>
-  <gazebo reference="left_drive_wheel">
-    <mu1>1.0</mu1>
-    <mu2>1.0</mu2>
-  </gazebo>
-  <gazebo reference="right_drive_wheel">
-    <mu1>1.0</mu1>
-    <mu2>1.0</mu2>
   </gazebo>
   <gazebo reference="lidar_1">
     <sensor name="lidar" type="gpu_lidar">

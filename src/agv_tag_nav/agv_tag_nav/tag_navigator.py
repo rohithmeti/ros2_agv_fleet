@@ -41,7 +41,9 @@ class TagNavigator(Node):
         self.pass_angle = p('pass_angle', 0.17).value               # rad: straight enough to drive over a node without stopping
         self.v_out, self.w_out = 0.0, 0.0
         self.lookahead = p('lookahead', 0.35).value
-        self.centre_dist = p('centre_dist', 0.30).value             # switch to down-camera centring inside this
+        self.centre_dist = p('centre_dist', 0.20).value             # switch to down-camera centring inside this
+        self.creep = p('creep_speed', 0.15).value                  # m/s max while centring on the map pose
+        self.creep_fine = p('creep_speed_fine', 0.10).value        # m/s max while centring on the down camera
         self.tol = p('node_tol', 0.02).value                        # m, accepted when centred by the down camera
         self.tol_map = p('node_tol_map', 0.03).value                # m, map-pose fallback; must stay below the down camera's capture zone (~6 cm) so it keeps creeping until the tag is seen
         self.turn_tol = p('turn_tol', 0.05).value
@@ -197,11 +199,11 @@ class TagNavigator(Node):
                 if d < self.tol_map:
                     return self.reached(tid)
                 err = wrap(math.atan2(ty - y, tx - x) - yaw)           # tag not in view: fall back to map pose
-                return self.drive(min(0.08, 0.5 * d) * max(0.0, math.cos(err)), clamp(1.5 * err, self.wmax))
+                return self.drive(min(self.creep, 0.8 * d + 0.02) * max(0.0, math.cos(err)), clamp(1.5 * err, self.wmax))
             ex, ey = e
             if math.hypot(ex, ey) < self.tol:
                 return self.reached(tid)
-            return self.drive(clamp(0.8 * ex, 0.08), clamp(2.0 * ey, 0.3))
+            return self.drive(clamp(1.2 * ex, self.creep_fine), clamp(2.0 * ey, 0.3))
         # lane heading: along the lane when we have a previous node, else straight at the target
         along, ln = 0.0, 0.0
         if prev is not None and (prev[0], prev[1]) != (tx, ty):
@@ -233,8 +235,8 @@ class TagNavigator(Node):
                 return self.drive(0.0, clamp(1.5 * err, self.wmax) if abs(err) > 0.15 else math.copysign(0.15, err))
         if abs(err) > 0.7:
             return self.stop('TURN')
-        brake = max(0.0, self.dist_to_stop(d) - self.centre_dist)  # arrive at the centring zone at ~0.08 m/s
-        v = min(self.vmax, math.sqrt(2.0 * self.dec * brake) + 0.08) * max(0.0, math.cos(err))
+        brake = max(0.0, self.dist_to_stop(d) - self.centre_dist)  # arrive at the centring zone at ~0.12 m/s
+        v = min(self.vmax, math.sqrt(2.0 * self.dec * brake) + 0.12) * max(0.0, math.cos(err))
         self.drive(v, clamp(2.0 * err, self.wmax))
 
     def reached(self, tid):
