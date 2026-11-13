@@ -301,6 +301,25 @@ All in the Gazebo simulation, against Gazebo's ground truth; small samples, not 
 * **Jack:** 0 -> 60 mm in 2.90 s, down in 2.95 s; a pallet moved 119 -> 121 ended exactly on tag 121 (ground truth),
   no safety stop on the way.
 * **Robot model:** odometry error in a 360 deg turn -0.8 % (before: -8.8 %), L course 7 mm (before: 92 mm).
+* **Pallet rounds** (all 11 pallets moved by the 5 AGVs, one move every 15 s; position and angle of every pallet against
+  Gazebo's ground truth, angle = deviation from square to the lanes):
+
+  | Round | Moves | Completed | Pallet off its place's tag | Angle | Lidar stops / slips / stuck |
+  |---|---|---|---|---|---|
+  | all to their drop places (round 2) | 11 | 11 | 0.0 - 0.8 cm | <= 1.7 deg | - / 0 / 0 |
+  | all to their drop places (round 3) | 11 | 11 | 0.0 - 1.3 cm | <= 1.6 deg | 0 / 0 / 0 |
+  | all to their drop places, faster turns (round 5) | 11 | 11 | 0.0 - 0.7 cm | <= 2.0 deg | 0 / 0 / 0 |
+
+  Every pick-up was identified by the pallet's two leg tags. Docking on the leg tags (round 5): pallet axis 88.2 - 90.0 deg,
+  robot 2.5 - 3.9 cm from the pallet centre. Routes spread over parallel aisles: the first three robots to the top row
+  took three different aisles (before: all five queued on the same lane).
+* **Obstacle:** a 0.4 m box put on lane 185-198 of agv4's route: agv4 stopped 0.52 m before it, located it on that lane,
+  blocked the lane and re-routed from its last tag; it arrived in 121 s (80 s predicted for the blocked straight route).
+* **Pallet slip** (the pallet turned 30 deg on the plate in Gazebo while carried): detected in about 1.5 s, the robot
+  stopped, put the pallet down and the task failed with that reason (the pallet had fallen off; it was recorded at the
+  tag where the robot stopped, ~1 m away).
+* **Pallet moves to a lane tag** and to a taken place are rejected (logged with the reason).
+* **Offline:** the whole simulation starts with an empty Gazebo Fuel cache (nothing downloaded).
 
 ## 10. Repository layout
 ```
