@@ -166,7 +166,10 @@ public:
     subs_.push_back(create_subscription<std_msgs::msg::Bool>("agv/pallet_slip", 10,
       [this](std_msgs::msg::Bool::ConstSharedPtr m) {if (m->data) {slip_t_ = now().seconds();}}));
     subs_.push_back(create_subscription<std_msgs::msg::Float64>("agv/obstacle_distance", 10,
-      [this](std_msgs::msg::Float64::ConstSharedPtr m) {obs_d_ = m->data; obs_t_ = now().seconds();}));
+      [this](std_msgs::msg::Float64::ConstSharedPtr m) {
+        obs_d_ = m->data; obs_t_ = now().seconds();
+        if (m->data >= 0.0) {obs_seen_t_ = obs_t_; obs_d_last_ = m->data;}   // the safety stop held the robot for it
+      }));
     bid_pub_ = create_publisher<fms_msgs::msg::BidProposal>("/fms/bid_proposal", 10);
     state_pub_ = create_publisher<fms_msgs::msg::RobotState>("/fms/robot_state", 10);
     task_pub_ = create_publisher<TaskState>("/fms/task_state", rclcpp::QoS(50).reliable());
@@ -766,25 +769,48 @@ private:
     tr_.stand = true;
   }
 
-  // the obstacle the lidar stopped for, on the map: -> {tag} or {a, b} (lane) of the graph, or {} if it is a fleet robot
+  // the obstacle the lidar stopped for, on the map: -> {tag} or {a, b} (lane) of the WHOLE graph (not only my path: after a
+  // re-route the same obstacle must keep the same tag / lane), or {} if it is a fleet robot or on my target
   std::vector<int> locate_obstacle(int target) const
   {
     const Eigen::Vector2d me(x_, y_), dir(std::cos(yaw_), std::sin(yaw_));
-    const Eigen::Vector2d p = me + (body_front_ + std::max(0.0, obs_d_)) * dir;
+    const Eigen::Vector2d p = me + (body_front_ + std::max(0.0, obs_d_last_)) * dir;
     const double t = now().seconds();
     for (const auto & [n, o] : others_) {
       if (t - o.t < 2.0 && (Eigen::Vector2d(o.x, o.y) - p).norm() < 0.9) {return {};}
     }
-    for (std::size_t i = tr_.reached + 1; i < tr_.path.size(); ++i) {   // on / near a tag of my path ahead
-      const int tag = tr_.path[i];
-      if (tag != target && (g_.xy[g_.wp(tag)] - p).norm() < 0.6) {return {tag};}
+    int best_tag = -1;
+    double best = 0.6;
+    for (std::size_t w = 0; w < g_.xy.size(); ++w) {                     // on / near a tag (not the one I stand on)
+      const double d = (g_.xy[w] - p).norm();
+      if (d < best && (g_.xy[w] - me).norm() > 0.4) {best = d; best_tag = g_.tag(w);}
     }
-    for (std::size_t i = tr_.reached; i + 1 < tr_.path.size(); ++i) {   // on a lane of my path
-      const int a = tr_.path[i], b = tr_.path[i + 1];
-      if (seg_dist(p, g_.xy[g_.wp(a)], g_.xy[g_.wp(b)]) < 0.5) {return {a, b};}
+    if (best_tag >= 0) {
+      if (best_tag == target) {return {};}                                // on my target: nothing to drive around
+      return {best_tag};
     }
+    std::vector<int> lane;
+    best = 0.5;
+    for (std::size_t u = 0; u < g_.xy.size(); ++u) {                     // on a lane
+      for (const auto li : g_.graph.lanes_from(u)) {
+        const std::size_t v = g_.graph.get_lane(li).exit().waypoint_index();
+        const double d = seg_dist(p, g_.xy[u], g_.xy[v]);
+        if (d < best) {best = d; lane = {g_.tag(u), g_.tag(v)};}
+      }
+    }
+    if (!lane.empty()) {return lane;}
     if (tr_.reached + 1 < tr_.path.size()) {return {tr_.path[tr_.reached], tr_.path[tr_.reached + 1]};}
     return {};
+  }
+
+  // a new path while the navigator may still be on the old one: cancel its route first, so it takes the new one as a new
+  // route (a new path that contains the tag it was driving to would otherwise be taken as an extension of the old route)
+  void reroute(const std::vector<int> & path)
+  {
+    std_msgs::msg::Int32 g;
+    g.data = -1;
+    goal_pub_->publish(g);
+    reserve(path, true);
   }
 
   // one GOTO under traffic control; false = no path (task failed)
@@ -853,23 +879,26 @@ private:
         auto path = plan(tr_.path[tr_.reached], target, avoid);
         if (!path.empty() && path != std::vector<int>(tr_.path.begin() + tr_.reached, tr_.path.end())) {
           RCLCPP_WARN(get_logger(), "a pallet or a reported obstacle is now on my path: re-planning (%zu tags)", path.size());
-          reserve(path, true);
+          reroute(path);
           return true;
         }
       }
     }
     send_route();                                      // grants and the gap behind robots ahead change all the time
     // stopped by the lidar: where is the obstacle? Not a fleet robot -> block its tag / lane and drive around it
-    if (nav_state_ == "BLOCKED") {
+    // held by an obstacle: the navigator says BLOCKED, or the safety stop reported one in the last 1.5 s (while the robot
+    // creeps up to it the state flips between BLOCKED and moving; that must not restart the clock)
+    const bool obstructed = nav_state_ == "BLOCKED" || t - obs_seen_t_ < 1.5;
+    if (obstructed) {
       if (blocked_since_ < 0) {blocked_since_ = t;}
       const double stuck = t - blocked_since_;
-      if (stuck > obstacle_after_ && t - obs_t_ < 1.0 && obs_d_ >= 0.0 && t - last_obstacle_t_ > obstacle_after_) {
+      if (stuck > obstacle_after_ && t - obs_seen_t_ < 1.5 && t - last_obstacle_t_ > obstacle_after_) {
         last_obstacle_t_ = t;
         const auto where = locate_obstacle(target);
         if (!where.empty()) {
           std_msgs::msg::String msg;
           msg.data = nlohmann::json({{"robot", name_}, {"tags", where}, {"ttl", obstacle_ttl_},
-            {"x", x_ + (body_front_ + obs_d_) * std::cos(yaw_)}, {"y", y_ + (body_front_ + obs_d_) * std::sin(yaw_)}}).dump();
+            {"x", x_ + (body_front_ + obs_d_last_) * std::cos(yaw_)}, {"y", y_ + (body_front_ + obs_d_last_) * std::sin(yaw_)}}).dump();
           blocked_pub_->publish(msg);
           const double until = t + obstacle_ttl_;
           if (where.size() == 1) {blocked_tags_[where[0]] = until;} else {blocked_lanes_[{std::min(where[0], where[1]), std::max(where[0], where[1])}] = until;}
@@ -878,13 +907,13 @@ private:
           const bool same = path == std::vector<int>(tr_.path.begin() + tr_.reached, tr_.path.end());
           if (!path.empty() && !same) {
             RCLCPP_WARN(get_logger(), "obstacle %.2f m ahead on %s %s: blocked for %.0f s, re-routing from tag %d (%zu tags)",
-              obs_d_, where.size() == 1 ? "tag" : "lane", where.size() == 1 ? std::to_string(where[0]).c_str() :
+              obs_d_last_, where.size() == 1 ? "tag" : "lane", where.size() == 1 ? std::to_string(where[0]).c_str() :
               (std::to_string(where[0]) + "-" + std::to_string(where[1])).c_str(), obstacle_ttl_, from, path.size());
-            reserve(path, true);
+            reroute(path);
             blocked_since_ = -1.0;
             return true;
           }
-          RCLCPP_WARN(get_logger(), "obstacle %.2f m ahead: no other way to tag %d, waiting", obs_d_, target);
+          RCLCPP_WARN(get_logger(), "obstacle %.2f m ahead: no other way to tag %d, waiting", obs_d_last_, target);
         }
       }
       if (stuck > stuck_release_after_ && !stuck_released_) {   // once per standstill
@@ -911,7 +940,7 @@ private:
         RCLCPP_WARN(get_logger(), "waited %.0f s for tag %d: re-routing around it (%zu tags)", reroute_after_,
           tr_.path[tr_.reached + 1], path.size());
         const int r = tr_.reroutes;
-        reserve(path, true);
+        reroute(path);
         tr_.reroutes = r;
       }
     }
@@ -1092,6 +1121,7 @@ private:
   double traffic_radius_loaded_ = 0.60, follow_gap_ = 1.6, congestion_cost_ = 0.8, obstacle_after_ = 4.0,
     obstacle_ttl_ = 60.0, stuck_release_after_ = 20.0, body_front_ = 0.30;
   bool stuck_released_ = false;                       // gave the rest of the reservation back in this standstill
+  double obs_seen_t_ = -1e9, obs_d_last_ = -1.0;      // last time / distance the safety stop held the robot for an obstacle
   double slip_t_ = -1e9, obs_d_ = -1.0, obs_t_ = -1e9, blocked_since_ = -1.0, last_obstacle_t_ = -1e9, last_replan_t_ = -1e9;
   std::set<int> pallet_tags_;                         // tags with a standing pallet (from the pallet registry)
   bool carrying_ = false;                             // jack up with a pallet (between LIFT and LOWER)

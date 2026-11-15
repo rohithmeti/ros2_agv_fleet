@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AGV Fleet Manager</title>
+<title>Fleet Control - AGV warehouse</title>
 <style>
 :root {
   --bg: #0f1419; --panel: #171e26; --panel2: #1d2630; --line: #2a3542; --text: #e3e9ef; --muted: #8b98a5;
@@ -11,9 +11,9 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 "Inter", "Segoe UI", system-ui, sans-serif; }
-header { display: flex; align-items: center; gap: 18px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: #121920; }
-header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
-header h1 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+header { display: flex; align-items: center; gap: 18px; padding: 12px 18px; border-bottom: 1px solid var(--line); background: #121920; box-shadow: inset 0 3px 0 #ffc800; }
+header h1 { font-size: 18px; margin: 0; font-weight: 700; letter-spacing: .3px; }
+header h1 small { display: block; color: var(--muted); font-weight: 400; font-size: 11.5px; margin: 2px 0 0; letter-spacing: .2px; }
 .kpis { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
 .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; min-width: 86px; }
 .kpi b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
@@ -21,7 +21,7 @@ header h1 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 main { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(380px, 1fr); gap: 10px; padding: 10px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
-.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0; padding: 9px 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: #c3ccd6; margin: 0; padding: 9px 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
 .card h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; }
 .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 #mapwrap { position: relative; height: 372px; }
@@ -88,7 +88,7 @@ tr.nobid td { color: #6d7884; }
 </head>
 <body>
 <header>
-  <h1>AGV Fleet Manager<small>simulation · agv_fms</small></h1>
+  <h1>Fleet Control<small>AGV warehouse · 5 jacking AGVs · AprilTag grid navigation · simulation</small></h1>
   <div class="kpis" id="kpis"></div>
 </header>
 <div class="sysbar" id="sysbar"><span class="lbl">System</span><span id="parts" style="display:contents"></span>
@@ -97,70 +97,70 @@ tr.nobid td { color: #6d7884; }
 
 <main>
   <section class="card">
-    <h2>Warehouse map <span class="right muted" id="maphint">click a tag to use it in the task form</span></h2>
-    <div id="mapwrap"><canvas id="map"></canvas><div class="legend">tags · lanes (both directions) · dock tags ▫ · routes in robot colour</div></div>
+    <h2>Floor plan <span class="right muted" id="maphint">click a node to use it as a station in the order form</span></h2>
+    <div id="mapwrap"><canvas id="map"></canvas><div class="legend">AprilTag nodes · lanes (both directions) · charging docks ▫ · planned routes in AGV colour</div></div>
   </section>
 
   <div class="col">
     <section class="card">
-      <h2>Robots</h2>
-      <table><thead><tr><th>Robot</th><th>Mode</th><th>Battery</th><th>Tag → goal</th><th>Jack</th><th>Task</th><th>Queue</th></tr></thead><tbody id="robots"></tbody></table>
+      <h2>AGV fleet</h2>
+      <table><thead><tr><th>AGV</th><th>State</th><th>Battery</th><th>Node → target</th><th>Load</th><th>Order</th><th>Order queue</th></tr></thead><tbody id="robots"></tbody></table>
     </section>
 
     <section class="card">
-      <h2>Tasks</h2>
-      <div class="tabs"><button class="tab on" data-tab="single">Single task</button><button class="tab" data-tab="gen">Task generator</button><button class="tab" data-tab="pallet">Pallets</button></div>
+      <h2>Transport orders</h2>
+      <div class="tabs"><button class="tab on" data-tab="single">New order</button><button class="tab" data-tab="pallet">Pallet moves</button><button class="tab" data-tab="gen">Order generator</button></div>
       <div id="tab-single" class="formrow">
         <div class="seg" id="types">
-          <button data-t="delivery" class="on">Delivery</button><button data-t="patrol">Patrol</button>
-          <button data-t="goto">Go to</button><button data-t="charge">Charge</button>
+          <button data-t="delivery" class="on">Transport (pick → drop)</button><button data-t="patrol">Loop</button>
+          <button data-t="goto">Move to station</button><button data-t="charge">Send to charger</button>
         </div>
         <div class="grid2">
-          <label id="lA">Pickup tag<input id="tagA" type="number" placeholder="e.g. 128"></label>
-          <label id="lB">Drop-off tag<input id="tagB" type="number" placeholder="e.g. 57"></label>
-          <label id="lX">Wait at each [s]<input id="extra" type="number" value="3" min="0"></label>
-          <label>Robot<select id="robot"><option value="">any (auction)</option></select></label>
+          <label id="lA">Source station<input id="tagA" type="number" placeholder="node, e.g. 128"></label>
+          <label id="lB">Destination station<input id="tagB" type="number" placeholder="node, e.g. 57"></label>
+          <label id="lX">Dwell at each [s]<input id="extra" type="number" value="3" min="0"></label>
+          <label>AGV<select id="robot"><option value="">any (auction)</option></select></label>
         </div>
         <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
           <label style="flex-direction:row;align-items:center;gap:6px"><input id="high" type="checkbox"> high priority</label>
-          <button class="btn" id="send" style="margin-left:auto">Submit task</button>
+          <button class="btn" id="send" style="margin-left:auto">Create order</button>
         </div>
         <div class="hint" id="hint"></div>
       </div>
       <div id="tab-gen" class="formrow" style="display:none">
         <div class="grid2">
-          <label>Number of tasks<input id="gcount" type="number" value="6" min="1"></label>
+          <label>Number of orders<input id="gcount" type="number" value="6" min="1"></label>
           <label>One every [s]<input id="ginterval" type="number" value="15" min="1"></label>
           <label>Random seed<input id="gseed" type="number" value="1"></label>
-          <label>Kinds<span style="display:flex;gap:10px;padding:6px 0"><span><input id="gdel" type="checkbox" checked> delivery</span><span><input id="gpat" type="checkbox"> patrol</span></span></label>
+          <label>Kinds<span style="display:flex;gap:10px;padding:6px 0"><span><input id="gdel" type="checkbox" checked> transport</span><span><input id="gpat" type="checkbox"> loop</span></span></label>
         </div>
         <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="gstart">Start generator</button><button class="btn ghost" id="gstop">Stop</button></div>
-        <div class="hint" id="ghint">Random deliveries / patrols between storage tags (more than 6 m apart). Same seed = same task list.</div>
+        <div class="hint" id="ghint">Random transport orders / loops between nodes more than 6 m apart. Same seed = same order list.</div>
       </div>
       <div id="tab-pallet" class="formrow" style="display:none">
-        <table class="ptable"><thead><tr><th>Pallet</th><th>Where</th><th>Home</th><th>Move to</th><th></th><th>Leg tags</th><th>Last seen</th></tr></thead><tbody id="pallets"></tbody></table>
+        <table class="ptable"><thead><tr><th>Load unit</th><th>Location</th><th>Origin</th><th>Destination</th><th></th><th>ID tags</th><th>Last seen</th></tr></thead><tbody id="pallets"></tbody></table>
         <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
-          <button class="btn" id="pall">Move all to "Move to"</button><button class="btn ghost" id="phome">All back home</button>
-          <label style="flex-direction:row;align-items:center;gap:6px;margin-left:auto">one every <input id="pint" type="number" value="15" min="1" style="width:60px"> s</label>
+          <button class="btn" id="pall">Put away all</button><button class="btn ghost" id="phome">Return all to origin</button>
+          <label style="flex-direction:row;align-items:center;gap:6px;margin-left:auto">release one order every <input id="pint" type="number" value="15" min="1" style="width:60px"> s</label>
         </div>
-        <div class="hint" id="phint">"Move to" starts as the default drop place (agv_fleet config/pallets.yaml); type a tag or click one on the map.</div>
+        <div class="hint" id="phint">Destination starts as the pallet's storage location (agv_fleet config/pallets.yaml); type a node or click one on the map. Pallets go only to pallet locations.</div>
       </div>
     </section>
   </div>
 
   <div class="bottom">
     <section class="card">
-      <h2>Auctions <span class="right muted">every robot bids: predicted finish time and battery · the earliest finish wins</span></h2>
+      <h2>Order assignment <span class="right muted">every AGV bids its predicted finish time and battery · earliest finish wins</span></h2>
       <div id="auctions"></div>
     </section>
     <section class="card">
-      <h2>Events</h2>
+      <h2>Event log</h2>
       <div id="events"></div>
     </section>
   </div>
 
   <section class="card camrow">
-    <h2>Cameras <span class="right"><span class="seg" id="camall"><button data-c="front">front</button><button data-c="down">down</button><button data-c="off" class="on">off</button></span></span></h2>
+    <h2>AGV cameras <span class="right"><span class="seg" id="camall"><button data-c="front">front</button><button data-c="down">down</button><button data-c="off" class="on">off</button></span></span></h2>
     <div id="cams"></div>
   </section>
 </main>
@@ -203,7 +203,7 @@ function staticLayer() {
     g.strokeStyle = '#111'; g.setLineDash([5, 5]); g.strokeRect(bu, bv, bw, bh); g.setLineDash([]);
     g.lineWidth = 1.2; g.strokeStyle = '#ffc800';
     for (const [id, x, y] of z.cells) { const [u, v, w, hh] = box(x - h + 0.03, x + h - 0.03, y - h + 0.03, y + h - 0.03); g.strokeRect(u, v, w, hh); }
-    g.fillStyle = '#ffc800'; g.font = '600 10px Inter, system-ui'; g.fillText(name.replace('_', ' '), bu, bv - 4);
+    g.fillStyle = '#ffc800'; g.font = '600 10px Inter, system-ui'; g.fillText(zname(name), bu, bv - 4);
   }
   const docks = new Set(Object.values(MAP.docks).map(String));
   for (const [id, p] of Object.entries(MAP.nodes)) {
@@ -277,9 +277,9 @@ cv.addEventListener('click', e => {
 function setType(t) {
   type = t; document.querySelectorAll('#types button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   const show = (id, on) => $(id).style.visibility = on ? 'visible' : 'hidden';
-  $('lA').firstChild.textContent = t === 'patrol' ? 'From tag' : t === 'goto' ? 'Goal tag' : 'Pickup tag';
-  $('lB').firstChild.textContent = t === 'patrol' ? 'To tag' : 'Drop-off tag';
-  $('lX').firstChild.textContent = t === 'patrol' ? 'Loops' : 'Wait at each [s]';
+  $('lA').firstChild.textContent = t === 'patrol' ? 'Station A' : t === 'goto' ? 'Target station' : 'Source station';
+  $('lB').firstChild.textContent = t === 'patrol' ? 'Station B' : 'Destination station';
+  $('lX').firstChild.textContent = t === 'patrol' ? 'Loops' : 'Dwell at each [s]';
   $('extra').value = t === 'patrol' ? 2 : 3;
   show('lA', t !== 'charge'); show('lB', t === 'delivery' || t === 'patrol'); show('lX', t === 'delivery' || t === 'patrol');
 }
@@ -294,12 +294,12 @@ async function post(url, body) {
 }
 $('send').onclick = async () => {
   const tags = type === 'charge' ? [] : type === 'goto' ? [+$('tagA').value] : [+$('tagA').value, +$('tagB').value];
-  if (tags.some(x => !x && x !== 0)) return $('hint').textContent = 'choose the tag(s): type them or click on the map';
-  if (type === 'charge' && !$('robot').value) return $('hint').textContent = 'a charge task needs a robot';
+  if (tags.some(x => !x && x !== 0)) return $('hint').textContent = 'choose the station(s): type a node or click on the map';
+  if (type === 'charge' && !$('robot').value) return $('hint').textContent = 'choose the AGV to send to its charger';
   const body = { type, tags, robot: $('robot').value, priority: $('high').checked };
   if (type === 'patrol') body.loops = +$('extra').value || 1; else body.wait_s = +$('extra').value || 0;
   const r = await post('/api/task', body);
-  $('hint').textContent = r.ok ? `${r.task_id} submitted - auction follows` : `not sent: ${r.message}`;
+  $('hint').textContent = r.ok ? `order ${r.task_id} created - the AGVs bid for it` : `not created: ${r.message}`;
 };
 $('gstart').onclick = async () => {
   const r = await post('/api/generate', { count: +$('gcount').value, interval_s: +$('ginterval').value, seed: +$('gseed').value,
@@ -333,17 +333,25 @@ function setCams(m) {
 document.querySelectorAll('#camall button').forEach(b => b.onclick = () => setCams(b.dataset.c));
 
 // ---------------------------------------------------------------- state -> tables
+// industrial display names (internal ids stay unchanged)
+const ZONE = { pickup_north: 'Staging N', exit_pickup: 'Inbound dock', drop_west: 'Storage W', drop_east: 'Storage E', drop_centre: 'Storage C' };
+const zname = z => ZONE[z] || String(z).replace('_', ' ');
+const STATE_TXT = { IDLE: 'Idle', MOVING: 'Driving', WAIT_TRAFFIC: 'Waiting · traffic', BLOCKED: 'Obstacle stop', LOST: 'Not localised',
+  LIFTING: 'Lifting', LOWERING: 'Lowering', CHARGING: 'Charging', WAITING: 'Dwell', OFFLINE: 'Offline',
+  QUEUED: 'Queued', BIDDING: 'Bidding', ASSIGNED: 'Assigned', ACTIVE: 'In progress', COMPLETED: 'Completed', FAILED: 'Failed', CANCELLED: 'Cancelled' };
+const st = m => STATE_TXT[m] || m;
+const TYPE_TXT = { delivery: 'transport', patrol: 'loop', goto: 'move to station', charge: 'charging' };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function battColour(b) { return b > 0.5 ? 'var(--ok)' : b > 0.25 ? 'var(--warn)' : 'var(--bad)'; }
 function render(S) {
   const k = S.kpi, online = S.robots.filter(r => r.mode !== 'OFFLINE').length;
-  $('kpis').innerHTML = [['Robots online', `${online}/${S.robots.length}`], ['Tasks', k.total], ['In progress', k.active],
-    ['Completed', k.completed], ['Failed', k.failed],
-    ['Generator', k.generator ? `${k.generator.sent}/${k.generator.count}` : '—']]
+  const stored = (S.pallets || []).filter(p => !p.carried_by && String(p.zone || '').startsWith('drop')).length;
+  $('kpis').innerHTML = [['AGVs online', `${online}/${S.robots.length}`], ['Orders', k.total], ['In progress', k.active],
+    ['Completed', k.completed], ['Failed', k.failed], ['Pallets in storage', `${stored}/${(S.pallets || []).length}`]]
     .map(([a, b]) => `<div class="kpi"><b>${b}</b><span>${a}</span></div>`).join('');
   $('robots').innerHTML = S.robots.map(r => `<tr>
     <td><span class="dot" style="background:${COL[r.colour]}"></span> <b>${r.name}</b></td>
-    <td><span class="badge b-${r.mode}">${r.mode}</span></td>
+    <td><span class="badge b-${r.mode}">${st(r.mode)}</span></td>
     <td><span class="batt"><i style="width:${(100 * r.battery).toFixed(0)}%;background:${battColour(r.battery)}"></i></span>${(100 * r.battery).toFixed(0)}%</td>
     <td>${r.tag ?? '—'}${r.goal_tag > 0 ? ' → ' + r.goal_tag : ''}</td>
     <td>${jackText(r, S.pallets || [])}</td>
@@ -361,11 +369,11 @@ function render(S) {
         <td>+${b.added.toFixed(1)} s</td><td>${b.finish === t0 ? 'earliest' : '+' + (b.finish - t0).toFixed(1) + ' s'}</td></tr>`).join('')
       + no.map(([r, b]) => `<tr class="nobid"><td>${r}</td><td colspan="5">no bid: ${esc(b.reason)}</td></tr>`).join('');
     const where = (t.tags || []).join(' → ');
-    return `<div class="auction"><div class="head"><b>${esc(t.id)}</b><span class="muted">${esc(t.type)} ${where}${t.loops > 1 ? ' ×' + t.loops : ''}</span>
-      <span class="badge b-${t.status}">${t.status}</span>${t.robot ? `<span>→ <b>${t.robot}</b></span>` : ''}</div>
+    return `<div class="auction"><div class="head"><b>${esc(t.id)}</b><span class="muted">${esc(TYPE_TXT[t.type] || t.type)} ${where}${t.loops > 1 ? ' ×' + t.loops : ''}</span>
+      <span class="badge b-${t.status}">${st(t.status)}</span>${t.robot ? `<span>→ <b>${t.robot}</b></span>` : ''}</div>
       ${bids.length ? `<table><thead><tr><th>Robot</th><th>From tag</th><th>Battery now → after</th><th>Queue</th><th>Added cost</th><th>Predicted finish</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
       ${t.detail && t.status !== 'BIDDING' ? `<div class="detail">${esc(t.detail)}</div>` : ''}</div>`;
-  }).join('') || '<div class="auction muted">No tasks yet. Submit one, or start the generator.</div>';
+  }).join('') || '<div class="auction muted">No transport orders yet. Create one, or put away the pallets.</div>';
   $('events').innerHTML = S.events.map(([ts, e]) => `<div><span>${new Date(ts * 1000).toLocaleTimeString()}</span>${esc(e)}</div>`).join('');
 }
 // ---------------------------------------------------------------- system parts
@@ -397,7 +405,7 @@ let palletInput = null;                          // the "Move to" field a map cl
 function jackText(r, pallets) {
   const p = pallets.find(q => q.carried_by === r.name);
   if (p) return `<b style="color:#f2c98a">${p.name}</b>`;
-  return r.jack > 0.005 ? `up ${(1000 * r.jack).toFixed(0)} mm` : '<span class="muted">down</span>';
+  return r.jack > 0.005 ? `lift up ${(1000 * r.jack).toFixed(0)} mm` : '<span class="muted">empty</span>';
 }
 function renderPallets(P) {
   const body = $('pallets');
@@ -410,7 +418,7 @@ function renderPallets(P) {
   }
   for (const p of P) {
     $('pw-' + p.name).innerHTML = p.carried_by ? `<b style="color:#f2c98a">on ${esc(p.carried_by)}</b>` :
-      `tag ${p.tag}` + (p.zone ? ` <span class="muted">${esc(p.zone.replace('_', ' '))}</span>` : '') + (p.task ? ` <span class="muted">(${esc(p.task)})</span>` : '');
+      `tag ${p.tag}` + (p.zone ? ` <span class="muted">${esc(zname(p.zone))}</span>` : '') + (p.task ? ` <span class="muted">(${esc(p.task)})</span>` : '');
     $('ps-' + p.name).textContent = p.seen_by ? `${p.seen_by} at (${p.seen_xy[0].toFixed(1)}, ${p.seen_xy[1].toFixed(1)})` : '—';
   }
 }
@@ -418,7 +426,7 @@ async function movePallet(name) {
   const to = $('pt-' + name).value;
   if (to === '') return $('phint').textContent = `${name}: type a tag or click one on the map`;
   const r = await post('/api/pallet/move', { pallet: name, to_tag: +to });
-  $('phint').textContent = r.ok ? `${name}: ${r.task_id} sent - auction follows` : `${name}: ${r.message}`;
+  $('phint').textContent = r.ok ? `${name}: order ${r.task_id} created - the AGVs bid for it` : `${name}: ${r.message}`;
 }
 $('pall').onclick = async () => {
   const targets = {}; for (const p of (STATE.pallets || [])) { const v = $('pt-' + p.name).value; if (v !== '') targets[p.name] = +v; }

@@ -185,8 +185,8 @@ class SafetyStop(Node):
                 d = self.front_distance()
                 if d <= stop_d:
                     v, why, obstacle_d = 0.0, f'obstacle {d:.2f} m ahead', d
-                elif d < stop_d + self.slow_band:
-                    v *= (d - stop_d) / self.slow_band
+                elif d < stop_d + self.slow_band * min(1.0, v / 0.3):      # the slow band is for braking from speed:
+                    v *= (d - stop_d) / (self.slow_band * min(1.0, v / 0.3))  # a robot creeping (centring) is not held
                     if v < 0.05 * min(self.cmd.linear.x, self.v_cap):                # crawling to a halt = blocked
                         why, obstacle_d = f'obstacle {d:.2f} m ahead', d
             elif v < 0:                                            # no rear scan guarantee: allow only creeping
