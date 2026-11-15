@@ -31,7 +31,7 @@ one terminal each) · [DASHBOARD.md](DASHBOARD.md) (everything from the browser)
 ---
 
 ## Contents
-1. [Prerequisites](#1-prerequisites) · 2. [Install and build](#2-install-and-build) · 3. [Quick start with the dashboard](#3-quick-start-with-the-dashboard)
+1. [What you need](#1-what-you-need) · 2. [Install and build (step by step)](#2-install-and-build-step-by-step) · 3. [Quick start with the dashboard](#3-quick-start-with-the-dashboard)
 4. [Using it](#4-using-it) · 5. [Where to change what](#5-where-to-change-what) · 6. [How it works](#6-how-it-works)
 7. [Topics and messages](#7-topics-and-messages) · 8. [Tools](#8-tools) · 9. [Measured results](#9-measured-results)
 10. [Repository layout](#10-repository-layout) · 11. [Troubleshooting](#11-troubleshooting) · 12. [Limits and roadmap](#12-limits-and-roadmap)
@@ -39,58 +39,129 @@ one terminal each) · [DASHBOARD.md](DASHBOARD.md) (everything from the browser)
 
 ---
 
-## 1. Prerequisites
-* **Ubuntu 22.04** with **ROS 2 Humble** (`ros-humble-desktop`), see the [official install guide](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html).
-* **Ignition Gazebo Fortress** (comes with `ros-humble-ros-gz`).
-* A **GPU** is strongly recommended (Gazebo renders 10 cameras and 5 lidars). Tested on a laptop with an RTX 3060 Laptop
-  GPU and 16 GB RAM. On a hybrid-graphics laptop use the discrete GPU (`system76-power graphics nvidia`,
-  `prime-select nvidia`) and the performance power profile.
-* **No internet needed:** every model and texture of the simulation is in the workspace (`src/my_bot_description/models`,
-  including the Gazebo Fuel models the warehouse uses, see Credits). Nothing is downloaded at start.
-* About 2 GB free disk for the build.
+## 1. What you need
+**New to ROS?** No problem: sections 1-3 take you from a fresh Ubuntu to five AGVs moving pallets. Open a terminal
+(**Ctrl+Alt+T**) and copy each grey block into it, one block at a time (lines starting with `#` are comments, they do
+nothing). All of it takes about 30-60 minutes, most of that downloading. The [box below](#words-used-here) explains the
+ROS words used in this README.
 
-## 2. Install and build
+* **A PC with Ubuntu 22.04** (desktop, installed directly on the computer). ROS 2 Humble only runs on Ubuntu 22.04.
+  A virtual machine or WSL on Windows is not recommended: Gazebo needs the graphics card.
+* **A graphics card (GPU) is strongly recommended** - Gazebo renders 10 cameras and 5 lidars. Tested on a laptop with an
+  RTX 3060 Laptop GPU and 16 GB RAM. NVIDIA driver: `sudo ubuntu-drivers install`, reboot, then `nvidia-smi` must list the
+  card. On a laptop with two graphics chips use the NVIDIA one (`sudo prime-select nvidia`, or on Pop!_OS
+  `system76-power graphics nvidia`) and the performance power profile.
+* **About 10 GB free disk** (ROS about 4 GB, this workspace and its build about 2 GB).
+* **Access to this GitHub repository** - it is private: ask the owner to add your GitHub account.
+* **No internet needed after installing:** every model and texture of the simulation is in the workspace
+  (`src/my_bot_description/models`, including the Gazebo Fuel models the warehouse uses, see Credits).
+
+<a id="words-used-here"></a>
+| Word | Meaning here |
+|---|---|
+| ROS 2 (Humble) | the robot software framework: many small programs (**nodes**) that talk to each other over **topics** (named message channels, e.g. `/agv1/scan`). Humble is the version |
+| workspace | the folder with all the code, here `~/ros2_agv`; the code is in `src/`, split into **packages** |
+| build (`colcon build`) | compiles every package into `install/` |
+| `source ... setup.bash` | tells the current terminal where ROS and this workspace are. Without it: `ros2: command not found` or `Package '...' not found` |
+| launch file (`ros2 launch`) | starts several nodes at once |
+| Gazebo (Fortress) | the 3D simulator: the warehouse, the robots, their wheels, cameras and lidars |
+| RViz | a viewer for what the robots "know": tag graph, routes, camera images |
+| tag | an AprilTag on the floor (a black-and-white square code). The AGVs drive from tag to tag; every tag has a number |
+
+## 2. Install and build (step by step)
+**Step 1 - ROS 2 Humble** (once per computer; skip if `ls /opt/ros/humble` already shows files). These are the commands
+of the [official install guide](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html) - if one of them
+fails, follow that page instead, it is always up to date.
 ```bash
-# 1. system packages
-sudo apt update
-sudo apt install -y git python3-colcon-common-extensions python3-rosdep \
+sudo apt update && sudo apt install -y software-properties-common curl locales
+sudo locale-gen en_US en_US.UTF-8
+sudo update-locale LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+export LANG=en_US.UTF-8
+sudo add-apt-repository -y universe
+# add the ROS package server
+export ROS_APT_SOURCE_VERSION=$(curl -s https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest | grep -F "tag_name" | awk -F'"' '{print $4}')
+curl -L -o /tmp/ros2-apt-source.deb "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$(. /etc/os-release && echo ${UBUNTU_CODENAME:-${VERSION_CODENAME}})_all.deb"
+sudo dpkg -i /tmp/ros2-apt-source.deb
+# update the system FIRST (on a fresh Ubuntu 22.04, installing ROS without this can remove system packages)
+sudo apt update && sudo apt upgrade -y
+# install ROS 2 Humble (about 3 GB)
+sudo apt install -y ros-humble-desktop
+```
+Check: `source /opt/ros/humble/setup.bash && printenv ROS_DISTRO` prints `humble`.
+
+**Step 2 - the packages this project uses** (Gazebo Fortress comes with `ros-humble-ros-gz`):
+```bash
+sudo apt install -y git gh python3-colcon-common-extensions python3-rosdep \
   ros-humble-ros-gz ros-humble-xacro ros-humble-robot-state-publisher ros-humble-rviz2 \
   ros-humble-tf2-ros-py ros-humble-teleop-twist-keyboard \
   ros-humble-slam-toolbox ros-humble-nav2-map-server \
-  python3-opencv python3-numpy python3-scipy python3-pil python3-yaml \
+  python3-opencv python3-numpy python3-scipy python3-pil python3-yaml python3-matplotlib \
   libeigen3-dev libccd-dev nlohmann-json3-dev libyaml-cpp-dev
-#   slam-toolbox and nav2-map-server are only needed to map a new world (section 8)
-#   no separate AprilTag library: the detector uses OpenCV's AprilTag 36h11 dictionary
+```
+(slam-toolbox and nav2-map-server are only needed to map a new world, section 8; matplotlib only for the check plots.
+No separate AprilTag library: the detector uses OpenCV's AprilTag 36h11 dictionary.)
 
-# 2. the code (private repository: log in first, e.g. `gh auth login`)
+**Step 3 - the code.** The repository is private, so log in to GitHub first. `gh auth login` asks a few questions:
+choose **GitHub.com**, **HTTPS**, **Yes** (authenticate Git) and **Login with a web browser**, then enter the code it
+shows in the browser.
+```bash
+gh auth login
 git clone https://github.com/rohithmeti/ros2_agv_fleet.git ~/ros2_agv
-cd ~/ros2_agv
+```
 
-# 3. build (first build 2-5 minutes)
+**Step 4 - build** (the first build takes 3-10 minutes):
+```bash
+cd ~/ros2_agv
 source /opt/ros/humble/setup.bash
 colcon build --symlink-install
-source install/setup.bash
 ```
-In **every new terminal**: `source ~/ros2_agv/install/setup.bash`.
+It ends with `Summary: 17 packages finished`. Warnings (`stderr output`) are fine; a `Failed` package is not - see
+[Troubleshooting](#11-troubleshooting).
+
+**Step 5 - make every new terminal ready** (once): this adds the two `source` lines to `~/.bashrc`, which every new
+terminal runs.
+```bash
+echo "source /opt/ros/humble/setup.bash" >> ~/.bashrc
+echo "source ~/ros2_agv/install/setup.bash" >> ~/.bashrc
+source ~/.bashrc
+```
+Check: `ros2 pkg prefix fms_bringup` prints a path ending in `install/fms_bringup`.
+
+**Later - get updates:**
+```bash
+cd ~/ros2_agv && git pull && colcon build --symlink-install
+```
 With `--symlink-install`, edits to Python / launch / YAML / RViz files apply on the next start; **new files and C++ changes
 need a rebuild**; after changing a message in `fms_msgs`, rebuild everything that uses it:
 `colcon build --symlink-install --packages-above fms_msgs`.
-Optional: `sudo rosdep init; rosdep update; rosdep install --from-paths src --ignore-src -y`.
+Optional (checks that nothing is missing): `sudo rosdep init; rosdep update; rosdep install --from-paths src --ignore-src -y`.
 
 ## 3. Quick start with the dashboard
+**1. Start the dashboard** in a terminal and leave that terminal open (it shows the log):
 ```bash
-ros2 launch fms_bringup dashboard.launch.py          # open http://localhost:8080
+ros2 launch fms_bringup dashboard.launch.py
 ```
-1. **Start all** (System bar at the top). The parts start in order - simulator, navigation, traffic scheduler, pallet
-   registry, fleet adapters, dispatcher - and turn green (about 2 minutes). Click a part's name to see its log.
-2. **Tasks -> Pallets -> Move all to "Move to"**: all 11 pallets are carried to their default places - the five on the top row
-   (tags 271-274, 276) into the **north drop block**, the six in the **exit corner** (near tag 7) into the **centre drop block**
-   (both 2 x 3 blocks of marked places, see 4.2). Watch the **Auctions** (every robot's bid, the winner), the **Robots** table
-   (MOVING, WAIT_TRAFFIC, LIFTING, LOWERING, the pallet on board) and the map (routes, pallets riding on robots).
-3. **All back home** puts them back. Single tasks, patrols and a random task generator are in the other tabs.
-4. **Stop all** when done.
+Open **http://localhost:8080** in a web browser (Firefox, Chrome, ...).
 
-If something does not start: the part's light turns red - click its name for the log. More: [DASHBOARD.md](DASHBOARD.md).
+**2. Press Start all** (top right). The parts in the System bar start one after another - simulator, navigation, traffic
+scheduler, pallet registry, fleet adapters, task dispatcher - and their lights turn green. This takes about 2 minutes;
+the Gazebo window with the warehouse opens on the way (the very first start is the slowest). All five AGVs show `idle`
+with their dock tag (301-305) in the **AGV fleet** table when the system is ready.
+
+**3. Move pallets:** **Transport orders -> Pallet moves -> Put away all**. All 11 pallets are carried to their storage
+places, one order every 15 s - the five from the top row (Staging N, tags 271-276) into **Storage W**, the six from the
+exit corner (Inbound dock, near tag 7) into **Storage C** (see 4.2). Watch:
+* **Order assignment** - every AGV's bid for every order (predicted finish time, battery) and the winner,
+* **AGV fleet** - each AGV's state (MOVING, WAIT_TRAFFIC, LIFTING, LOWERING, CHARGING ...) and its load,
+* the **Floor plan** - routes in each AGV's colour, pallets riding on the AGVs - and the AGVs themselves in Gazebo.
+The header counts **Pallets in storage** up to 11/11 (about 13 minutes).
+
+**4. Return all to origin** brings them back. Single orders (transport, loop, move to station, send to charger) are under
+**New order**, random orders under **Order generator**.
+
+**5. Stop all** when done, then **Ctrl+C** in the dashboard's terminal.
+
+If a part does not start, its light turns red: click its name to see its log. More: [DASHBOARD.md](DASHBOARD.md).
 Without the dashboard, one terminal per part: [MANUAL_START.md](MANUAL_START.md). Short form in two terminals:
 ```bash
 ros2 launch agv_fleet fleet.launch.py               # simulator + navigation + RViz
@@ -364,6 +435,13 @@ Not in the repository: `build/`, `install/`, `log/` (colcon output).
 ## 11. Troubleshooting
 | Symptom | Fix |
 |---|---|
+| `ros2: command not found` | this terminal does not know ROS: `source /opt/ros/humble/setup.bash` (or do step 5 of section 2 once) |
+| `Package 'fms_bringup' not found` | the workspace is not sourced or not built: `source ~/ros2_agv/install/setup.bash`; if `install/` is missing, build (step 4) |
+| `colcon: command not found` | `sudo apt install python3-colcon-common-extensions` |
+| build: `Could not find a package configuration file provided by "..."` | a system package is missing: run the `apt install` of step 2 again (it only adds what is missing), then build again |
+| `git clone`: `Repository not found` or a password prompt | the repository is private: your GitHub account needs access, and `gh auth login` first (step 3) |
+| dashboard: `Address already in use` | port 8080 is taken (another dashboard still running?): close it, or `ros2 launch fms_bringup dashboard.launch.py port:=8081` and open http://localhost:8081 |
+| Gazebo window black / very slow, `nvidia-smi` fails | the NVIDIA driver is missing: `sudo ubuntu-drivers install`, reboot (section 1) |
 | Gazebo opens but nothing moves | the first start loads the world and downloads models; check `ros2 topic hz /agv1/scan` |
 | `not localised yet` | a robot must see a tag first; all robots start on their dock tags |
 | robot in `BLOCKED` | its lidar sees something in its corridor; after 4 s it re-routes around it (log `obstacle ... re-routing`) |
