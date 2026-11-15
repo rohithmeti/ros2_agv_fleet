@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset><unit name="meter" meter="1"/><up_axis>Z_UP</up_axis></asset>
+  <library_images><image id="img"><init_from>tagchunk_06.png</init_from></image></library_images>
+  <library_effects><effect id="fx"><profile_COMMON>
+    <newparam sid="surf"><surface type="2D"><init_from>img</init_from></surface></newparam>
+    <newparam sid="samp"><sampler2D><source>surf</source></sampler2D></newparam>
+    <technique sid="common"><lambert><diffuse><texture texture="samp" texcoord="UVMap"/></diffuse></lambert></technique>
+  </profile_COMMON></effect></library_effects>
+  <library_materials><material id="mat"><instance_effect url="#fx"/></material></library_materials>
+  <library_geometries><geometry id="g"><mesh>
+    <source id="pos"><float_array id="pos_a" count="48">-1.62500 0.12500 0.01250 -1.87500 0.12500 0.01250 -1.87500 -0.12500 0.01250 -1.62500 -0.12500 0.01250 -0.62500 0.12500 0.01250 -0.87500 0.12500 0.01250 -0.87500 -0.12500 0.01250 -0.62500 -0.12500 0.01250 0.37500 0.12500 0.01250 0.12500 0.12500 0.01250 0.12500 -0.12500 0.01250 0.37500 -0.12500 0.01250 2.37500 0.12500 0.01250 2.12500 0.12500 0.01250 2.12500 -0.12500 0.01250 2.37500 -0.12500 0.01250</float_array>
+      <technique_common><accessor source="#pos_a" count="16" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+    <source id="nrm"><float_array id="nrm_a" count="48">0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000 0.00000 0.00000 1.00000</float_array>
+      <technique_common><accessor source="#nrm_a" count="16" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+    <source id="uv"><float_array id="uv_a" count="32">0.0546875 0.5546875 0.4453125 0.5546875 0.4453125 0.9453125 0.0546875 0.9453125 0.5546875 0.5546875 0.9453125 0.5546875 0.9453125 0.9453125 0.5546875 0.9453125 0.0546875 0.0546875 0.4453125 0.0546875 0.4453125 0.4453125 0.0546875 0.4453125 0.5546875 0.0546875 0.9453125 0.0546875 0.9453125 0.4453125 0.5546875 0.4453125</float_array>
+      <technique_common><accessor source="#uv_a" count="16" stride="2"><param name="S" type="float"/><param name="T" type="float"/></accessor></technique_common></source>
+    <vertices id="vtx"><input semantic="POSITION" source="#pos"/></vertices>
+    <triangles material="mat" count="8">
+      <input semantic="VERTEX" source="#vtx" offset="0"/><input semantic="NORMAL" source="#nrm" offset="1"/><input semantic="TEXCOORD" source="#uv" offset="2" set="0"/>
+      <p>0 0 0 1 1 1 2 2 2 0 0 0 2 2 2 3 3 3 4 4 4 5 5 5 6 6 6 4 4 4 6 6 6 7 7 7 8 8 8 9 9 9 10 10 10 8 8 8 10 10 10 11 11 11 12 12 12 13 13 13 14 14 14 12 12 12 14 14 14 15 15 15</p>
+    </triangles>
+  </mesh></geometry></library_geometries>
+  <library_visual_scenes><visual_scene id="scene"><node id="n" name="n">
+    <instance_geometry url="#g"><bind_material><technique_common>
+      <instance_material symbol="mat" target="#mat"><bind_vertex_input semantic="UVMap" input_semantic="TEXCOORD" input_set="0"/></instance_material>
+    </technique_common></bind_material></instance_geometry>
+  </node></visual_scene></library_visual_scenes>
+  <scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>

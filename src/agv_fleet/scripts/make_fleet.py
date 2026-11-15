@@ -29,6 +29,10 @@ jack = bool(fleet.get('jack', False))
 for k, name in enumerate(fleet['robots'], start=1):
     d = f'{PKG}/robots/{name}'; os.makedirs(d, exist_ok=True)
     colour, rgba = PALETTE[(k - 1) % len(PALETTE)]
+    # sensor rates a little different per robot (sensor_stagger): Gazebo renders every sensor that is due in the same
+    # simulation step together while the physics waits; equal rates make all robots' sensors due at once (one long
+    # stall), slightly different rates spread them over many steps (short stalls)
+    stagger = 1.0 + float(fleet.get('sensor_stagger', 0.0)) * (k - 1)
     st = by_robot.get(name)
     if not st or 'dock_tag' not in st: sys.exit(f'{name}: no charging station / dock tag in charging_stations.yaml (run add_dock_tags.py)')
     t = tags[st['dock_tag']]
@@ -41,8 +45,10 @@ for k, name in enumerate(fleet['robots'], start=1):
   <xacro:arg name="ns" default="{name}"/>
   <xacro:arg name="body_rgba" default="{rgba}"/>
   <xacro:arg name="number" default="{k}"/>
-  <xacro:arg name="cam_hz" default="{fleet.get('cam_hz', 15)}"/>
-  <xacro:arg name="lidar_hz" default="{fleet.get('lidar_hz', 10)}"/>
+  <xacro:arg name="cam_hz" default="{fleet.get('cam_hz', 15) * stagger:.4g}"/>
+  <xacro:arg name="lidar_hz" default="{fleet.get('lidar_hz', 10) * stagger:.4g}"/>
+  <xacro:arg name="front_far" default="{fleet.get('front_cam_far', 40)}"/>
+  <xacro:arg name="down_far" default="{fleet.get('down_cam_far', 10)}"/>
   <xacro:arg name="front_px" default="{fleet.get('front_px', 800)}"/>
   <xacro:arg name="down_px" default="{fleet.get('down_px', 640)}"/>
   <xacro:arg name="lidar_samples" default="{fleet.get('lidar_samples', 720)}"/>

@@ -34,6 +34,8 @@
   <xacro:arg name="front_px" default="800"/>     <!-- front camera image size (square) -->
   <xacro:arg name="down_px" default="640"/>      <!-- down camera image size (square) -->
   <xacro:arg name="lidar_samples" default="720"/>  <!-- lidar points per 360 deg turn -->
+  <xacro:arg name="front_far" default="40"/>       <!-- [m] front camera far clip (tags are read within 2.5 m) -->
+  <xacro:arg name="down_far" default="10"/>        <!-- [m] down camera far clip (the floor is 7 cm away) -->
   <xacro:arg name="lidar_range" default="12.0"/>   <!-- lidar max range [m]: everything within it is drawn for every scan -->
   <xacro:property name="ns" value="$(arg ns)"/>
   <xacro:property name="tp" value="${'/' + ns if ns else ''}"/>      <!-- topic prefix:  '' or '/agv3' -->
@@ -298,7 +300,7 @@
       <camera>
         <horizontal_fov>1.3962634</horizontal_fov>   <!-- 80 deg -->
         <image><width>$(arg front_px)</width><height>$(arg front_px)</height><format>R8G8B8</format></image>
-        <clip><near>0.02</near><far>40</far></clip>
+        <clip><near>0.02</near><far>$(arg front_far)</far></clip>
       </camera>
       <always_on>1</always_on>
       <visualize>false</visualize>
@@ -315,7 +317,7 @@
       <camera>
         <horizontal_fov>2.443461</horizontal_fov>    <!-- 140 deg -->
         <image><width>$(arg down_px)</width><height>$(arg down_px)</height><format>R8G8B8</format></image>
-        <clip><near>0.02</near><far>10</far></clip>
+        <clip><near>0.02</near><far>$(arg down_far)</far></clip>
       </camera>
       <always_on>1</always_on>
       <visualize>false</visualize>

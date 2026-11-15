@@ -41,4 +41,9 @@ if r == 0:
             print('the tag graph or a pallet place has a problem (see ERROR lines): change config/pallet_zones.yaml')
 if r == 0:
     print('--- pallets'); r = subprocess.call(pallets)
+if r == 0 and fleet.get('sim_world'):                  # the world Gazebo loads: the same with merged meshes (render speed)
+    print('--- render-optimised world')
+    r = subprocess.call([sys.executable, os.path.join(scripts, 'optimize_world.py'), '--world', world,
+                         '--out', os.path.join(src, 'my_bot_description', 'worlds', fleet['sim_world']),
+                         '--models', os.path.join(src, 'my_bot_description', 'models')])
 sys.exit(r)

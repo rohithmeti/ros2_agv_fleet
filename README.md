@@ -189,6 +189,14 @@ under it from any side and turns underneath. The jack (raised 60 mm) lifts the l
 on the plate by friction (slip < 0.1 mm at full acceleration, braking and turning). Two **AprilTags (0.10 m)** on the
 legs facing the approaching robot are the pallet's identity.
 
+**Render-optimised world:** Gazebo Fortress renders every lidar scan and camera image inside the simulation loop, and
+that time grows with the number of separate visuals (1027 in the edited world: 332 tag planes, 539 pallet boxes, 156 tape
+pieces). With 15 sensors this froze the simulation ~0.2 s every ~0.37 s (real-time factor 0.55). The simulation therefore
+loads `worlds/warehouse_ortho_merged.sdf` (`sim_world` in `fleet.yaml`), written by
+`src/agv_tag_nav/scripts/optimize_world.py` from `warehouse_ortho.sdf` (the world the tools edit): the floor tags merged
+into one mesh per 8 x 8 m with a texture atlas, one mesh per pallet, one tape mesh per zone - 92 visuals, meshes and
+textures in `models/agv_merged/`. `place_pallets.py` runs it after every change.
+
 ### 6.3 Navigation (one AGV, package `agv_tag_nav`)
 | Node | Job |
 |---|---|
@@ -282,6 +290,8 @@ Message definitions: `src/agv_fms/fms_msgs/msg/` and `srv/` (each file is commen
   (`place_pallets.py` runs it for the zones). Limits: 0.56 m beside a lane (a carried pallet is 0.41 m wide each side +
   0.15 m), 0.73 m around a turn tag (a turning pallet sweeps 0.58 m + 0.15 m). `--slam <map.yaml>` adds the SLAM map as
   information (the warehouse SLAM map is about 0.4 m off at the south wall, so it never fails the check).
+* **Render-optimised world:** `python3 src/agv_tag_nav/scripts/optimize_world.py --world src/my_bot_description/worlds/warehouse_ortho.sdf
+  --out src/my_bot_description/worlds/warehouse_ortho_merged.sdf --models src/my_bot_description/models` (section 6.2).
 * **Fleet folders:** `python3 src/agv_fleet/scripts/make_fleet.py`.
 * **Drift check against Gazebo's ground truth:** `python3 src/agv_tag_nav/scripts/drift_check.py 1 301 --ns agv1`.
 * **Map a new world** with SLAM: `ros2 launch agv_tag_nav agv01_mapping.launch.py`, then `src/agv_tag_nav/scripts/save_map.sh <name>`;
@@ -320,6 +330,11 @@ All in the Gazebo simulation, against Gazebo's ground truth; small samples, not 
   tag where the robot stopped, ~1 m away).
 * **Pallet moves to a lane tag** and to a taken place are rejected (logged with the reason).
 * **Offline:** the whole simulation starts with an empty Gazebo Fuel cache (nothing downloaded).
+* **Simulation smoothness** (5 AGVs, 15 sensors, wall-time gaps between simulation steps): edited world 1027 visuals:
+  real-time factor 0.55, a 0.18-0.21 s freeze every 0.37 s, 50 % of the time frozen; merged world 92 visuals: real-time
+  factor 0.97-0.98, 1 % frozen, no fixed rhythm, also with all AGVs driving. Tag poses in the down cameras the same as with
+  separate tags (< 1 mm); a round of all 11 pallets to their drops and back home: 11/11 + 11/11, every pallet 0.0-0.8 cm
+  from its tag (drops) and 0.0-0.9 cm (home).
 
 ## 10. Repository layout
 ```
@@ -357,7 +372,7 @@ Not in the repository: `build/`, `install/`, `log/` (colcon output).
 | robot in `WAIT_TRAFFIC` for long | another robot holds its next tags; it re-routes after 12 s if it can |
 | a part dies with `malloc()` / strange errors | a message changed and not everything was rebuilt: `colcon build --symlink-install --packages-above fms_msgs` |
 | task `FAILED: no feasible bid` | battery too low even after charging, or a tag does not exist |
-| simulation jerky / slow | performance power profile and discrete GPU; fewer cameras (`fleet.yaml`), dashboard cameras off |
+| simulation jerky / slow | the merged world must be loaded (`sim_world` in `fleet.yaml`, re-run `place_pallets.py` after editing the world); performance power profile and discrete GPU; fewer cameras (`fleet.yaml`), dashboard cameras off |
 | leftovers after a crash | `src/agv_tag_nav/scripts/stop_all.sh` |
 
 ## 12. Limits and roadmap

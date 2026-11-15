@@ -18,14 +18,14 @@ def launch_setup(context, *args, **kwargs):
     fleet = yaml.safe_load(open(os.path.join(share, 'config', 'fleet.yaml')))
     n = LaunchConfiguration('count').perform(context); robots = fleet['robots'][:int(n)] if n else fleet['robots']
     acts = [IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(get_package_share_directory('ros_gz_sim'), 'launch', 'gz_sim.launch.py')),
-                                     launch_arguments={'gz_args': ['-r ', fleet['world']]}.items()),
+                                     launch_arguments={'gz_args': ['-r ', fleet.get('sim_world', fleet['world'])]}.items()),
             Node(package='ros_gz_bridge', executable='parameter_bridge', name='bridge_shared', output='log',
                  arguments=['/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock', '/cmd_vel_teleop@geometry_msgs/msg/Twist[ignition.msgs.Twist'],
                  remappings=[('/cmd_vel_teleop', f'/{robots[0]}/cmd_vel')])]
     for r in robots:
         acts.append(IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share, 'launch', 'robot.launch.py')),
                                              launch_arguments={'robot': r, 'sim': 'true', 'nav': 'false'}.items()))
-    print(f"[fleet_sim] {fleet['world']}: {', '.join(robots)}")
+    print(f"[fleet_sim] {fleet.get('sim_world', fleet['world'])}: {', '.join(robots)}")
     return acts
 
 

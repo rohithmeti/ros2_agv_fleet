@@ -8,6 +8,8 @@
   <xacro:arg name="number" default="1"/>
   <xacro:arg name="cam_hz" default="10"/>
   <xacro:arg name="lidar_hz" default="5"/>
+  <xacro:arg name="front_far" default="6.0"/>
+  <xacro:arg name="down_far" default="0.6"/>
   <xacro:arg name="front_px" default="480"/>
   <xacro:arg name="down_px" default="320"/>
   <xacro:arg name="lidar_samples" default="360"/>

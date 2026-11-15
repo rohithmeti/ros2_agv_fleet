@@ -1,6 +1,8 @@
 # The fleet. Each name has its own folder robots/<name>/ (URDF, identity, navigation parameters, launch file).
 # After changing this list (or the charging stations), regenerate the robot folders:  python3 scripts/make_fleet.py
-world: warehouse_ortho.sdf                 # in my_bot_description/worlds
+world: warehouse_ortho.sdf                 # in my_bot_description/worlds: the source the tools edit (zones, pallets, tags)
+sim_world: warehouse_ortho_merged.sdf      # what Gazebo loads: the same world with merged meshes (optimize_world.py,
+                                           # run by place_pallets.py) - ~1000 separate parts -> ~90, far less render time
 tag_map: tag_map_warehouse_ortho.yaml      # in agv_tag_nav/config (shared by the whole fleet: one map frame)
 # Sensors of every robot. Gazebo renders each camera image and each lidar scan one after another inside the simulation
 # loop, so with 5 robots these set how close to real time the simulation runs (see README: measured).
@@ -10,6 +12,9 @@ front_px: 480                              # front camera image size [px] (singl
 down_px: 320                               # down camera image size [px]  (single robot: 640; a tag fills it at 6 cm)
 lidar_samples: 360                         # lidar points per turn (1 deg; single robot: 720)
 lidar_range: 5.0                           # lidar range [m] (single robot: 12; the safety stop looks 3 m ahead)
+front_cam_far: 6.0                         # front camera far clip [m]: tags are read within 2.5 m; less to render
+down_cam_far: 0.6                          # down camera far clip [m]: it looks at the floor 7 cm away
+sensor_stagger: 0.0                        # per-robot rate offset (robot k: rate x (1 + stagger x (k-1)))
 # Jack: a lift plate on every robot (stroke 60 mm, 3 s), commanded on /<robot>/jack/cmd; the fleet manager lifts at the
 # pickup tag of a delivery and lowers at the dropoff tag. With a jack the lidar sits in the nose and looks forward only
 # (183 deg) - see README. false = the robot without jack, lidar on top (360 deg).
